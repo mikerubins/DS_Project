@@ -1,0 +1,15 @@
+syntax = "proto3";
+package stdl.v1;
+
+import "stdl/v1/stdl.proto";
+
+option go_package = "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1;stdlv1";
+
+message State {
+  map<string, Entry> entries = 1;  // Task ID to task entry.
+}
+
+message Snapshot {
+  State state = 1;
+  int64 applied = 2;  // Commands applied to reach this state.
+}

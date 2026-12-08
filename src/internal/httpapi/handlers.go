@@ -5,17 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/mikerubins/DS_Project/stdl/internal/mutation"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/mikerubins/DS_Project/stdl/gen/rest"
 	stdlv1 "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
+	"github.com/mikerubins/DS_Project/stdl/internal/writecond"
 )
 
 type Handlers struct {
@@ -25,57 +27,85 @@ type Handlers struct {
 var _ rest.StrictServerInterface = (*Handlers)(nil)
 
 func NewHTTPHandler(stdl stdlv1.STDListClient, mux *http.ServeMux) http.Handler {
-	strict := rest.NewStrictHandlerWithOptions(&Handlers{STDL: stdl}, nil, rest.StrictHTTPServerOptions{
+	strict := rest.NewStrictHandlerWithOptions(&Handlers{STDL: stdl}, []rest.StrictMiddlewareFunc{collectionParameters}, rest.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeProblem(w, http.StatusBadRequest, err.Error())
+			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeProblem(w, httpStatusFromGRPC(err), errorMessage(err))
+			writeProblem(w, httpStatusFromGRPC(err), errorMessage(err), writecond.Current(err))
 		},
 	})
-	return rest.HandlerFromMux(strict, mux)
+	return rest.HandlerWithOptions(strict, rest.StdHTTPServerOptions{
+		BaseRouter: mux, BaseURL: "/v1", Middlewares: []rest.MiddlewareFunc{validateWriteBody},
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
+		},
+	})
+}
+
+// Reject retired selectors so an old filtered request cannot become a read
+// of the whole collection. Batch write conditions belong to individual items.
+func collectionParameters(next rest.StrictHandlerFunc, operation string) rest.StrictHandlerFunc {
+	switch operation {
+	case "GetTasks", "DeleteTasks", "ModifyTasks", "SetTasks":
+	default:
+		return next
+	}
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
+		if operation == "GetTasks" || operation == "DeleteTasks" {
+			q := r.URL.Query()
+			if q.Has("task") {
+				return nil, status.Error(codes.InvalidArgument, "use the task-id query parameter")
+			}
+			if operation == "GetTasks" && (q.Has("byOpen") || q.Has("byCompleted")) {
+				return nil, status.Error(codes.InvalidArgument, "use completed=true or completed=false")
+			}
+		}
+		if operation != "GetTasks" && (len(r.Header.Values("If-Match")) != 0 || len(r.Header.Values("If-None-Match")) != 0) {
+			return nil, status.Error(codes.InvalidArgument, "conditional headers apply only to single-task writes")
+		}
+		return next(ctx, w, r, req)
+	}
 }
 
 // GetTasks converts the collection-query filters into one Read RPC and returns
 // the complete server stream as an ordered EntryList.
 func (h *Handlers) GetTasks(ctx context.Context, req rest.GetTasksRequestObject) (rest.GetTasksResponseObject, error) {
 	p := req.Params
-	multiple := &stdlv1.ReadMultipleRequests{
-		Tasks:        deref(p.Task),
-		Participants: deref(p.Participant),
-		Priorities:   deref(p.Priority),
-		Prefix:       deref(p.Prefix),
-		Range:        &stdlv1.TaskRange{From: deref(p.From), To: deref(p.To)},
-		Sort:         toProtoSort(p.Sort),
-		Limit:        deref(p.Limit),
-		TasksOnly:    deref(p.TasksOnly),
-		Consistency:  toProtoConsistency(p.Consistency),
+	sort, err := toProtoSort(p.Sort)
+	if err != nil {
+		return nil, err
 	}
-	if p.ByCompleted != nil {
-		multiple.ByCompleted = *p.ByCompleted
+	query := &stdlv1.ReadRequest{Sort: sort, Limit: deref(p.Limit), TasksOnly: deref(p.TasksOnly)}
+	selectors := 0
+	if p.TaskId != nil {
+		query.Select = &stdlv1.ReadRequest_TaskIds{TaskIds: &stdlv1.TaskList{TaskIds: *p.TaskId}}
+		selectors++
 	}
-	if p.ByOpen != nil {
-		multiple.ByOpen = *p.ByOpen
+	if p.Participant != nil {
+		query.Select = &stdlv1.ReadRequest_Participants{Participants: &stdlv1.ParticipantList{Participants: *p.Participant}}
+		selectors++
 	}
-	if multiple.ByCompleted && multiple.ByOpen {
-		return nil, status.Error(codes.InvalidArgument, "byCompleted and byOpen cannot both be true")
+	if p.Priority != nil {
+		query.Select = &stdlv1.ReadRequest_Priorities{Priorities: &stdlv1.PriorityList{Priorities: *p.Priority}}
+		selectors++
 	}
-	if multiple.Limit < 0 {
-		return nil, status.Error(codes.InvalidArgument, "limit cannot be negative")
+	if p.Prefix != nil {
+		query.Select = &stdlv1.ReadRequest_Prefix{Prefix: *p.Prefix}
+		selectors++
 	}
-	for _, priority := range multiple.Priorities {
-		if priority < 1 || priority > 5 {
-			return nil, status.Errorf(codes.InvalidArgument, "priority %d must be between 1 and 5", priority)
-		}
+	if p.From != nil || p.To != nil {
+		query.Select = &stdlv1.ReadRequest_Range{Range: &stdlv1.TaskRange{From: deref(p.From), To: deref(p.To)}}
+		selectors++
 	}
-	if multiple.GetRange().GetFrom() != "" && multiple.GetRange().GetTo() != "" &&
-		multiple.GetRange().GetFrom() >= multiple.GetRange().GetTo() {
-		return nil, status.Error(codes.InvalidArgument, "range from must be less than range to")
+	if p.Completed != nil {
+		query.Select = &stdlv1.ReadRequest_Completed{Completed: *p.Completed}
+		selectors++
 	}
-
-	stream, err := h.STDL.Read(ctx, &stdlv1.ReadRequest{
-		Select: &stdlv1.ReadRequest_MultipleRequests{MultipleRequests: multiple},
-	})
+	if selectors > 1 {
+		return nil, status.Error(codes.InvalidArgument, "read selectors are mutually exclusive")
+	}
+	stream, err := h.STDL.Read(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +113,21 @@ func (h *Handlers) GetTasks(ctx context.Context, req rest.GetTasksRequestObject)
 	if err != nil {
 		return nil, err
 	}
-	return rest.GetTasks200JSONResponse{Entries: entries}, nil
+	var response rest.ReadList
+	if query.TasksOnly {
+		ids := make([]rest.TaskIDOnly, 0, len(entries))
+		for _, entry := range entries {
+			ids = append(ids, rest.TaskIDOnly{TaskId: entry.TaskId})
+		}
+		err = response.FromTaskIDList(rest.TaskIDList{Entries: ids})
+	} else {
+		err = response.FromEntryList(rest.EntryList{Entries: entriesFromProto(entries)})
+	}
+	return rest.GetTasks200JSONResponse(response), err
 }
 
 // SetTasks validates and forwards a batch of create-or-replace operations to
-// one Update stream, preserving request order in the response.
+// one Write request, preserving request order in the response.
 func (h *Handlers) SetTasks(ctx context.Context, req rest.SetTasksRequestObject) (rest.SetTasksResponseObject, error) {
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
@@ -96,30 +136,30 @@ func (h *Handlers) SetTasks(ctx context.Context, req rest.SetTasksRequestObject)
 		return nil, status.Error(codes.InvalidArgument, "at least one entry is required")
 	}
 
-	updates := make([]*stdlv1.UpdateRequest, 0, len(req.Body.Entries))
-	for _, item := range req.Body.Entries {
-		if item.Task == "" {
-			return nil, status.Error(codes.InvalidArgument, "task is required")
+	updates := make([]*stdlv1.WriteItem, 0, len(req.Body.Entries))
+	for i, item := range req.Body.Entries {
+		if item.TaskId == "" {
+			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		body := entryBodyToProto(item.EntryBody)
-		if err := validateRESTBody(item.EntryBody); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "task %q: %v", item.Task, err)
+		body := setBodyToProto(item.EntryBody)
+		update := &stdlv1.WriteItem{
+			TaskId: item.TaskId,
+			Op:     &stdlv1.WriteItem_EntryBody{EntryBody: body},
 		}
-		updates = append(updates, &stdlv1.UpdateRequest{
-			Task:      item.Task,
-			Op:        &stdlv1.UpdateRequest_EntryBody{EntryBody: body},
-			IfVersion: item.IfVersion,
-		})
+		if err := applyBatchCondition(i, update, item.IfVersion, item.IfExists); err != nil {
+			return nil, err
+		}
+		updates = append(updates, update)
 	}
-	out, err := h.update(ctx, updates)
+	out, err := h.write(ctx, updates)
 	if err != nil {
 		return nil, err
 	}
-	return rest.SetTasks200JSONResponse{Entries: entriesFromProto(out.GetEntries())}, nil
+	return rest.SetTasks200JSONResponse{Entries: writeEntries(out)}, nil
 }
 
-// ModifyTasks translates each task mutation into an EntryMutable UpdateRequest
-// and sends the complete batch through one atomic Update stream.
+// ModifyTasks translates each task mutation into an EntryMutable WriteItem
+// and sends the complete batch through one atomic Write request.
 func (h *Handlers) ModifyTasks(ctx context.Context, req rest.ModifyTasksRequestObject) (rest.ModifyTasksResponseObject, error) {
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
@@ -128,282 +168,244 @@ func (h *Handlers) ModifyTasks(ctx context.Context, req rest.ModifyTasksRequestO
 		return nil, status.Error(codes.InvalidArgument, "at least one operation is required")
 	}
 
-	updates := make([]*stdlv1.UpdateRequest, 0, len(req.Body.Ops))
-	for _, item := range req.Body.Ops {
-		if item.Task == "" {
-			return nil, status.Error(codes.InvalidArgument, "task is required")
+	updates := make([]*stdlv1.WriteItem, 0, len(req.Body.Ops))
+	for i, item := range req.Body.Ops {
+		if item.TaskId == "" {
+			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
 		mutables, err := entryMutablesToProto(item.EntryMutables)
 		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "task %q: %v", item.Task, err)
+			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", item.TaskId, err)
 		}
-		updates = append(updates, &stdlv1.UpdateRequest{
-			Task:      item.Task,
-			Op:        &stdlv1.UpdateRequest_EntryMutable{EntryMutable: mutables},
-			IfVersion: item.IfVersion,
-		})
+		update := &stdlv1.WriteItem{
+			TaskId: item.TaskId,
+			Op:     &stdlv1.WriteItem_EntryMutable{EntryMutable: mutables},
+		}
+		if err := applyBatchCondition(i, update, item.IfVersion, item.IfExists); err != nil {
+			return nil, err
+		}
+		updates = append(updates, update)
 	}
-	out, err := h.update(ctx, updates)
+	out, err := h.write(ctx, updates)
 	if err != nil {
 		return nil, err
 	}
-	return rest.ModifyTasks200JSONResponse{Entries: entriesFromProto(out.GetEntries())}, nil
+	return rest.ModifyTasks200JSONResponse{Entries: writeEntries(out)}, nil
 }
 
-// DeleteTasks forwards a deduplicated task list as one Delete stream.
+// DeleteTasks forwards a deduplicated task list as one Write request.
 func (h *Handlers) DeleteTasks(ctx context.Context, req rest.DeleteTasksRequestObject) (rest.DeleteTasksResponseObject, error) {
-	if len(req.Params.Task) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "at least one task is required")
+	if len(req.Params.TaskId) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "at least one task-id is required")
 	}
-	deletes := make([]*stdlv1.DeleteRequest, 0, len(req.Params.Task))
+	deletes := make([]*stdlv1.WriteItem, 0, len(req.Params.TaskId))
 	seen := make(map[string]bool)
-	for _, task := range req.Params.Task {
-		if task == "" {
-			return nil, status.Error(codes.InvalidArgument, "task cannot be empty")
+	for _, taskID := range req.Params.TaskId {
+		if taskID == "" {
+			return nil, status.Error(codes.InvalidArgument, "task-id cannot be empty")
 		}
-		if seen[task] {
+		if seen[taskID] {
 			continue
 		}
-		seen[task] = true
-		deletes = append(deletes, &stdlv1.DeleteRequest{Task: task})
+		seen[taskID] = true
+		deletes = append(deletes, &stdlv1.WriteItem{TaskId: taskID, Op: &stdlv1.WriteItem_Delete{Delete: true}})
 	}
-	out, err := h.delete(ctx, deletes)
+	out, err := h.write(ctx, deletes)
 	if err != nil {
 		return nil, err
 	}
-	return rest.DeleteTasks200JSONResponse{Deleted: out.GetDeleted()}, nil
+	var deleted int32
+	for _, result := range out.Results {
+		if result.Deleted {
+			deleted++
+		}
+	}
+	return rest.DeleteTasks200JSONResponse{Deleted: deleted}, nil
 }
 
-// GetTask asks Read for one task. EOF or a missing dummy entry becomes NOT_FOUND
-// so the REST layer can return 404.
+// GetTask returns one task from a completed Read stream.
 func (h *Handlers) GetTask(ctx context.Context, req rest.GetTaskRequestObject) (rest.GetTaskResponseObject, error) {
-	if req.Task == "" {
-		return nil, status.Error(codes.InvalidArgument, "task is required")
+	if req.TaskId == "" {
+		return nil, status.Error(codes.InvalidArgument, "task-id is required")
 	}
-	stream, err := h.STDL.Read(ctx, &stdlv1.ReadRequest{
-		Select: &stdlv1.ReadRequest_OneRequest{
-			OneRequest: &stdlv1.ReadOneRequest{
-				Task:        req.Task,
-				Consistency: toProtoConsistency(req.Params.Consistency),
-			},
-		},
-	})
+	entry, err := h.readTask(ctx, req.TaskId)
 	if err != nil {
 		return nil, err
-	}
-	message, err := stream.Recv()
-	if errors.Is(err, io.EOF) {
-		return nil, status.Errorf(codes.NotFound, "task %q not found", req.Task)
-	}
-	if err != nil {
-		return nil, err
-	}
-	entry := message.GetEntry()
-	if entry == nil {
-		return nil, status.Errorf(codes.Internal, "server returned no entry for task %q", req.Task)
 	}
 	body := entryFromProto(entry)
-	var etag *string
-	if entry.GetEntryBody() != nil {
-		value := etagForVersion(entry.GetEntryBody().GetVersion())
-		etag = &value
-	}
+	etag := ptr(etagForVersion(entry.Version))
 	return rest.GetTask200JSONResponse{
 		Body:    body,
 		Headers: rest.GetTask200ResponseHeaders{ETag: etag},
 	}, nil
 }
 
-// SetTask converts If-Match and the REST body into one create-or-replace
-// UpdateRequest. Created=true selects the 201 response; otherwise 200 is used.
-func (h *Handlers) SetTask(ctx context.Context, req rest.SetTaskRequestObject) (rest.SetTaskResponseObject, error) {
-	if req.Task == "" {
-		return nil, status.Error(codes.InvalidArgument, "task is required")
-	}
-	if req.Body == nil {
-		return nil, status.Error(codes.InvalidArgument, "request body is required")
-	}
-	if err := validateRESTBody(req.Body.EntryBody); err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "task %q: %v", req.Task, err)
-	}
-	ifVersion, err := versionFromIfMatch(req.Params.IfMatch)
+func (h *Handlers) readTask(ctx context.Context, taskID string) (*stdlv1.Entry, error) {
+	stream, err := h.STDL.Read(ctx, &stdlv1.ReadRequest{
+		Select: &stdlv1.ReadRequest_TaskId{TaskId: taskID},
+	})
 	if err != nil {
 		return nil, err
 	}
-	out, err := h.update(ctx, []*stdlv1.UpdateRequest{{
-		Task: req.Task,
-		Op: &stdlv1.UpdateRequest_EntryBody{
-			EntryBody: entryBodyToProto(req.Body.EntryBody),
-		},
-		IfVersion: ifVersion,
-	}})
+	entries, err := recvEntries(stream)
 	if err != nil {
 		return nil, err
 	}
-	if len(out.GetEntries()) != 1 {
-		return nil, status.Error(codes.Internal, "server returned an invalid update response")
+	if len(entries) != 1 {
+		return nil, status.Errorf(codes.Internal, "expected one entry for task-id %q, got %d", taskID, len(entries))
 	}
-	entry := entryFromProto(out.GetEntries()[0])
-	if len(out.GetCreated()) == 1 && out.GetCreated()[0] {
-		return rest.SetTask201JSONResponse(entry), nil
-	}
-	return rest.SetTask200JSONResponse(entry), nil
+	return entries[0], nil
 }
 
-// ModifyTask validates exactly one mutation action and forwards it to Update.
-func (h *Handlers) ModifyTask(ctx context.Context, req rest.ModifyTaskRequestObject) (rest.ModifyTaskResponseObject, error) {
-	if req.Task == "" {
-		return nil, status.Error(codes.InvalidArgument, "task is required")
+// SetTask converts the conditional headers and REST body into one create-or-replace
+// WriteItem. Created=true selects the 201 response; otherwise 200 is used.
+func (h *Handlers) SetTask(ctx context.Context, req rest.SetTaskRequestObject) (rest.SetTaskResponseObject, error) {
+	if req.TaskId == "" {
+		return nil, status.Error(codes.InvalidArgument, "task-id is required")
 	}
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
 	}
-	mutables, err := entryMutablesToProto(req.Body.EntryMutables)
+	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_EntryBody{EntryBody: setBodyToProto(*req.Body)}}
+	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
+		return nil, err
+	}
+	out, err := h.write(ctx, []*stdlv1.WriteItem{item})
+	if err != nil {
+		return nil, err
+	}
+	entry := entryFromProto(out.Results[0].Entry)
+	etag := ptr(etagForVersion(out.Results[0].Entry.Version))
+	if out.Results[0].Created {
+		return rest.SetTask201JSONResponse{Body: entry, Headers: rest.SetTask201ResponseHeaders{ETag: etag}}, nil
+	}
+	return rest.SetTask200JSONResponse{Body: entry, Headers: rest.SetTask200ResponseHeaders{ETag: etag}}, nil
+}
+
+// ModifyTask validates exactly one mutation action and forwards it to Write.
+func (h *Handlers) ModifyTask(ctx context.Context, req rest.ModifyTaskRequestObject) (rest.ModifyTaskResponseObject, error) {
+	if req.TaskId == "" {
+		return nil, status.Error(codes.InvalidArgument, "task-id is required")
+	}
+	if req.Body == nil {
+		return nil, status.Error(codes.InvalidArgument, "request body is required")
+	}
+	mutables, err := entryMutablesToProto(*req.Body)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	ifVersion, err := versionFromIfMatch(req.Params.IfMatch)
+	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_EntryMutable{EntryMutable: mutables}}
+	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
+		return nil, err
+	}
+	out, err := h.write(ctx, []*stdlv1.WriteItem{item})
 	if err != nil {
 		return nil, err
 	}
-	out, err := h.update(ctx, []*stdlv1.UpdateRequest{{
-		Task:      req.Task,
-		Op:        &stdlv1.UpdateRequest_EntryMutable{EntryMutable: mutables},
-		IfVersion: ifVersion,
-	}})
-	if err != nil {
-		return nil, err
+	result := out.Results[0]
+	entry := entryFromProto(result.Entry)
+	etag := ptr(etagForVersion(result.Entry.Version))
+	if result.Created {
+		return rest.ModifyTask201JSONResponse{Body: entry, Headers: rest.ModifyTask201ResponseHeaders{ETag: etag}}, nil
 	}
-	if len(out.GetEntries()) != 1 {
-		return nil, status.Error(codes.Internal, "server returned an invalid update response")
-	}
-	return rest.ModifyTask200JSONResponse(entryFromProto(out.GetEntries()[0])), nil
+	return rest.ModifyTask200JSONResponse{
+		Body: entry, Headers: rest.ModifyTask200ResponseHeaders{ETag: etag},
+	}, nil
 }
 
-// DeleteTask converts If-Match into an optional CAS version and forwards a
-// single DeleteRequest. The server returns 204 even for a missing task.
+// DeleteTask forwards one conditional delete and returns 204 on success.
 func (h *Handlers) DeleteTask(ctx context.Context, req rest.DeleteTaskRequestObject) (rest.DeleteTaskResponseObject, error) {
-	if req.Task == "" {
-		return nil, status.Error(codes.InvalidArgument, "task is required")
+	if req.TaskId == "" {
+		return nil, status.Error(codes.InvalidArgument, "task-id is required")
 	}
-	ifVersion, err := versionFromIfMatch(req.Params.IfMatch)
-	if err != nil {
+	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_Delete{Delete: true}}
+	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
 		return nil, err
 	}
-	if _, err := h.delete(ctx, []*stdlv1.DeleteRequest{{Task: req.Task, IfVersion: ifVersion}}); err != nil {
+	if _, err := h.write(ctx, []*stdlv1.WriteItem{item}); err != nil {
 		return nil, err
 	}
 	return rest.DeleteTask204Response{}, nil
 }
 
-func recvEntries(stream stdlv1.STDList_ReadClient) ([]rest.Entry, error) {
-	entries := make([]rest.Entry, 0)
+func recvEntries(stream stdlv1.STDList_ReadClient) ([]*stdlv1.Entry, error) {
+	var entries []*stdlv1.Entry
+	finished := false
 	for {
 		message, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
+			if !finished {
+				return nil, status.Error(codes.Unavailable, "read stream ended without fin")
+			}
 			return entries, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if message == nil || message.GetEntry() == nil {
+		if finished {
+			return nil, status.Error(codes.Internal, "server sent a read response after fin")
+		}
+		if message.GetFin() {
+			if message.GetEntry() != nil {
+				return nil, status.Error(codes.Internal, "final read response contains an entry")
+			}
+			finished = true
+			continue
+		}
+		if message.GetEntry() == nil {
 			return nil, status.Error(codes.Internal, "server returned an empty read response")
 		}
-		entries = append(entries, entryFromProto(message.GetEntry()))
+		entries = append(entries, message.GetEntry())
 	}
 }
 
-func (h *Handlers) update(ctx context.Context, updates []*stdlv1.UpdateRequest) (*stdlv1.UpdateResponse, error) {
-	stream, err := h.STDL.Update(ctx)
+func (h *Handlers) write(ctx context.Context, items []*stdlv1.WriteItem) (*stdlv1.WriteResponse, error) {
+	out, err := h.STDL.Write(ctx, &stdlv1.WriteRequest{Items: items})
 	if err != nil {
 		return nil, err
 	}
-	for _, update := range updates {
-		if err := stream.Send(update); err != nil {
-			return stream.CloseAndRecv()
+	if len(out.GetResults()) != len(items) {
+		return nil, status.Error(codes.Internal, "wrong write result count")
+	}
+	for i, result := range out.Results {
+		if result == nil || (!items[i].GetDelete() && result.Entry == nil) {
+			return nil, status.Error(codes.Internal, "invalid write result")
 		}
 	}
-	return stream.CloseAndRecv()
+	return out, nil
 }
 
-func (h *Handlers) delete(ctx context.Context, deletes []*stdlv1.DeleteRequest) (*stdlv1.DeleteResponse, error) {
-	stream, err := h.STDL.Delete(ctx)
-	if err != nil {
-		return nil, err
+func writeEntries(out *stdlv1.WriteResponse) []rest.Entry {
+	entries := make([]rest.Entry, 0, len(out.Results))
+	for _, result := range out.Results {
+		entries = append(entries, entryFromProto(result.Entry))
 	}
-	for _, deleteRequest := range deletes {
-		if err := stream.Send(deleteRequest); err != nil {
-			return stream.CloseAndRecv()
-		}
-	}
-	return stream.CloseAndRecv()
+	return entries
 }
 
 func entryMutablesToProto(mutables rest.EntryMutables) (*stdlv1.EntryMutables, error) {
-	count := 0
-	if mutables.ModifyFields != nil {
-		count++
-	}
-	if mutables.AppendParticipants != nil {
-		count++
-	}
-	if mutables.IncrementVersion != nil {
-		if !*mutables.IncrementVersion {
-			return nil, errors.New("incrementVersion must be true")
-		}
-		count++
-	}
-	if count != 1 {
-		return nil, errors.New("give exactly one of modifyFields, appendParticipants, or incrementVersion")
+	if (mutables.ModifyFields == nil) == (mutables.AppendParticipants == nil) {
+		return nil, errors.New("give exactly one of modifyFields or appendParticipants")
 	}
 
-	if mutables.ModifyFields != nil {
-		modify := mutables.ModifyFields
-		action := &stdlv1.ModifyAction{
-			NameMutable:         deref(modify.NameMutable),
-			DescriptionMutable:  deref(modify.DescriptionMutable),
-			ParticipantsMutable: deref(modify.ParticipantsMutable),
-			PriorityMutable:     deref(modify.PriorityMutable),
-			CompletedMutable:    deref(modify.CompletedMutable),
-			VersionMutable:      deref(modify.VersionMutable),
-			AppendParticipants:  deref(modify.AppendParticipants),
+	result := &stdlv1.EntryMutables{}
+	if m := mutables.ModifyFields; m != nil {
+		patch := &stdlv1.ModifyAction{Title: m.Title, Description: m.Description, Priority: m.Priority, Completed: m.Completed}
+		if m.Participants != nil {
+			patch.Participants = &stdlv1.ParticipantList{Participants: *m.Participants}
 		}
-		if modify.EntryBody != nil {
-			action.EntryBody = entryBodyToProto(*modify.EntryBody)
-			if err := validateRESTBody(*modify.EntryBody); err != nil {
-				return nil, err
-			}
+		result.Action = &stdlv1.EntryMutables_ModifyFields{ModifyFields: patch}
+	} else {
+		result.Action = &stdlv1.EntryMutables_AppendParticipants{
+			AppendParticipants: &stdlv1.AppendAction{Participants: mutables.AppendParticipants.Participants},
 		}
-		return &stdlv1.EntryMutables{
-			Action: &stdlv1.EntryMutables_ModifyFields{ModifyFields: action},
-		}, nil
 	}
-	if mutables.AppendParticipants != nil {
-		participants := deref(mutables.AppendParticipants.Participants)
-		if len(participants) == 0 {
-			return nil, errors.New("appendParticipants.participants cannot be empty")
-		}
-		if len(participants) > 5 {
-			return nil, errors.New("appendParticipants.participants cannot contain more than 5 entries")
-		}
-		return &stdlv1.EntryMutables{
-			Action: &stdlv1.EntryMutables_AppendParticipants{
-				AppendParticipants: &stdlv1.AppendAction{Participants: participants},
-			},
-		}, nil
-	}
-	return &stdlv1.EntryMutables{
-		Action: &stdlv1.EntryMutables_IncrementVersion{IncrementVersion: true},
-	}, nil
+	return result, mutation.Validate(result)
 }
 
-func toProtoConsistency[T ~string](_ *T) stdlv1.Consistency {
-	return stdlv1.Consistency_CONSISTENCY_UNSPECIFIED
-}
-
-func toProtoSort[T ~string](value *T) *stdlv1.SortOrder {
+func toProtoSort(value *rest.GetTasksParamsSort) (*stdlv1.SortOrder, error) {
 	if value == nil {
-		return &stdlv1.SortOrder{Field: stdlv1.SortOrder_FIELD_TASK}
+		return nil, nil
 	}
 	name, descending := strings.CutPrefix(string(*value), "-")
 	order := &stdlv1.SortOrder{Descending: descending}
@@ -412,47 +414,28 @@ func toProtoSort[T ~string](value *T) *stdlv1.SortOrder {
 		order.Field = stdlv1.SortOrder_FIELD_VERSION
 	case "priority":
 		order.Field = stdlv1.SortOrder_FIELD_PRIORITY
+	case "task-id":
+		order.Field = stdlv1.SortOrder_FIELD_TASK_ID
 	default:
-		order.Field = stdlv1.SortOrder_FIELD_TASK
+		return nil, status.Errorf(codes.InvalidArgument, "invalid sort value %q", *value)
 	}
-	return order
+	return order, nil
 }
 
-func entryBodyToProto(body rest.EntryBody) *stdlv1.EntryBody {
-	return &stdlv1.EntryBody{
-		Name:         deref(body.Name),
+func setBodyToProto(body rest.SetBody) *stdlv1.SetBody {
+	return &stdlv1.SetBody{
+		Title:        deref(body.Title),
 		Description:  deref(body.Description),
 		Participants: deref(body.Participants),
-		Priority:     deref(body.Priority),
+		Priority:     body.Priority,
 		Completed:    deref(body.Completed),
-		Version:      deref(body.Version),
 	}
-}
-
-func validateRESTBody(body rest.EntryBody) error {
-	if body.Priority != nil && (*body.Priority < 1 || *body.Priority > 5) {
-		return fmt.Errorf("priority must be between 1 and 5")
-	}
-	if body.Participants != nil && len(*body.Participants) > 5 {
-		return errors.New("participants cannot contain more than 5 entries")
-	}
-	return nil
 }
 
 func entryFromProto(entry *stdlv1.Entry) rest.Entry {
-	body := rest.EntryBody{}
-	if entry.GetEntryBody() != nil {
-		protoBody := entry.GetEntryBody()
-		body = rest.EntryBody{
-			Name:         stringPtr(protoBody.GetName()),
-			Description:  stringPtr(protoBody.GetDescription()),
-			Participants: stringSlicePtr(protoBody.GetParticipants()),
-			Priority:     int32Ptr(protoBody.GetPriority()),
-			Completed:    boolPtr(protoBody.GetCompleted()),
-			Version:      int64Ptr(protoBody.GetVersion()),
-		}
-	}
-	return rest.Entry{Task: entry.GetTask(), EntryBody: body}
+	return rest.Entry{TaskId: entry.TaskId, Title: entry.Title, Description: entry.Description,
+		Participants: append([]string{}, entry.Participants...), Priority: entry.Priority,
+		Completed: entry.Completed, Version: entry.Version}
 }
 
 func entriesFromProto(entries []*stdlv1.Entry) []rest.Entry {
@@ -469,28 +452,54 @@ func etagForVersion(version int64) string {
 	return strconv.Quote(strconv.FormatInt(version, 10))
 }
 
-func versionFromIfMatch(header *string) (*int64, error) {
-	if header == nil || strings.TrimSpace(*header) == "" {
-		return nil, nil
-	}
-	raw := strings.TrimSpace(*header)
-	raw = strings.TrimPrefix(raw, "W/")
-	raw = strings.Trim(raw, `"`)
-	if raw == "" {
-		return nil, status.Error(codes.InvalidArgument, "If-Match cannot be empty")
-	}
-	version, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || version < 0 {
-		return nil, status.Errorf(codes.InvalidArgument, "If-Match %q is not a valid version", *header)
-	}
-	return &version, nil
+func applyBatchCondition(index int, item *stdlv1.WriteItem, version *int64, exists *bool) error {
+	item.IfVersion = version
+	item.IfExists = deref(exists)
+	return writecond.Validate(index, item.TaskId, item.IfVersion, item.IfExists)
 }
 
-func ptr[T any](value T) *T          { return &value }
-func stringPtr(value string) *string { return ptr(value) }
-func int32Ptr(value int32) *int32    { return ptr(value) }
-func int64Ptr(value int64) *int64    { return ptr(value) }
-func boolPtr(value bool) *bool       { return ptr(value) }
+// Only the canonical positive decimal form returned by etagForVersion is supported.
+var versionTag = regexp.MustCompile(`^(W/)?"([1-9][0-9]*)"$`)
+
+func (h *Handlers) applyHeaders(ctx context.Context, item *stdlv1.WriteItem, match, none *string) error {
+	switch {
+	case match != nil && none != nil:
+		return status.Error(codes.InvalidArgument, "give at most one of If-Match and If-None-Match")
+	case none != nil:
+		if strings.Trim(*none, " \t") != "*" {
+			return status.Error(codes.InvalidArgument, "If-None-Match must be *")
+		}
+		item.IfVersion = ptr(int64(0))
+		return nil
+	case match == nil:
+		return nil
+	}
+	raw := strings.Trim(*match, " \t")
+	if raw == "*" {
+		item.IfExists = true
+		return nil
+	}
+	parts := versionTag.FindStringSubmatch(raw)
+	if parts == nil {
+		return status.Error(codes.InvalidArgument, "If-Match must be * or a quoted positive decimal version")
+	}
+	version, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, "If-Match version exceeds int64")
+	}
+	if parts[1] != "" {
+		// A weak tag can never match. Read solely to report the current version.
+		entry, err := h.readTask(ctx, item.TaskId)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return err
+		}
+		return writecond.Failed(0, item.TaskId, "If-Match "+raw, entry.GetVersion())
+	}
+	item.IfVersion = &version
+	return nil
+}
+
+func ptr[T any](value T) *T { return &value }
 
 func deref[T any](value *T) T {
 	if value == nil {
@@ -498,14 +507,6 @@ func deref[T any](value *T) T {
 		return zero
 	}
 	return *value
-}
-
-func stringSlicePtr(value []string) *[]string {
-	if value == nil {
-		return nil
-	}
-	copyValue := append([]string(nil), value...)
-	return &copyValue
 }
 
 func httpStatusFromGRPC(err error) int {
@@ -541,12 +542,13 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-func writeProblem(w http.ResponseWriter, code int, detail string) {
+func writeProblem(w http.ResponseWriter, code int, detail string, current *int64) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(rest.Problem{
-		Title:  http.StatusText(code),
-		Status: code,
-		Detail: &detail,
+		Title:   http.StatusText(code),
+		Status:  code,
+		Detail:  &detail,
+		Current: current,
 	})
 }

@@ -115,51 +115,60 @@ run_suite() {
   echo "Testing $B (response from $ROUTE; RPC target $GRPC_NODE)"
 
   # GET /v1/tasks: 200, 400
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks?task=alpha&participant=alice&priority=1&limit=2'
+  expect "$B" "$ROUTE" 200 GET '/v1/tasks?participant=alice&limit=2'
   expect "$B" "$ROUTE" 400 GET '/v1/tasks?priority=6'
 
-  # GET /v1/tasks/{task}: 200, 404
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks/alpha?consistency=linearizable'
+  expect "$B" "$ROUTE" 200 GET '/v1/tasks?completed=false&sort=priority&limit=3&tasksOnly=true'
+  expect "$B" "$ROUTE" 400 GET '/v1/tasks?completed=true&participant=alice'
+  expect "$B" "$ROUTE" 400 GET '/v1/tasks?sort=unknown'
+
+  # GET /v1/tasks/{task-id}: 200, 404
+  expect "$B" "$ROUTE" 200 GET '/v1/tasks/alpha'
   expect "$B" "$ROUTE" 404 GET '/v1/tasks/missing'
 
   # POST /v1/tasks: 200, 400, 412
   expect "$B" "$ROUTE" 200 POST '/v1/tasks' -H "$JSON" \
-    -d '{"entries":[{"task":"alpha","entryBody":{"name":"Demo","priority":2}}]}'
+    -d '{"entries":[{"task-id":"alpha","ifExists":true,"entryBody":{"title":"Demo","priority":2}}]}'
   expect "$B" "$ROUTE" 400 POST '/v1/tasks' -H "$JSON" -d '{bad json'
   expect "$B" "$ROUTE" 412 POST '/v1/tasks' -H "$JSON" \
-    -d '{"entries":[{"task":"alpha","entryBody":{"name":"Demo","priority":2},"ifVersion":99}]}'
+    -d '{"entries":[{"task-id":"alpha","entryBody":{"title":"Demo","priority":2},"ifVersion":99}]}'
 
   # PATCH /v1/tasks: 200, 400, 412
   expect "$B" "$ROUTE" 200 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task":"alpha","entryMutables":{"incrementVersion":true}}]}'
+    -d '{"ops":[{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}'
   expect "$B" "$ROUTE" 400 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task":"alpha","entryMutables":{}}]}'
+    -d '{"ops":[{"task-id":"alpha","entryMutables":{}}]}'
   expect "$B" "$ROUTE" 412 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task":"alpha","entryMutables":{"incrementVersion":true},"ifVersion":99}]}'
+    -d '{"ops":[{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}},"ifVersion":99}]}'
 
   # DELETE /v1/tasks: 200, 400
-  expect "$B" "$ROUTE" 200 DELETE '/v1/tasks?task=alpha&task=missing'
+  expect "$B" "$ROUTE" 200 DELETE '/v1/tasks?task-id=alpha&task-id=missing'
   expect "$B" "$ROUTE" 400 DELETE '/v1/tasks'
 
-  # POST /v1/tasks/{task}: 200, 201, 400, 412
+  # POST /v1/tasks/{task-id}: 200, 201, 400, 412
   expect "$B" "$ROUTE" 200 POST '/v1/tasks/alpha' -H "$JSON" \
-    -d '{"entryBody":{"name":"Demo","description":"Example task","participants":["alice"],"priority":2,"completed":false}}'
-  expect "$B" "$ROUTE" 201 POST '/v1/tasks/demo-new' -H "$JSON" \
-    -d '{"entryBody":{"name":"New demo task","priority":2}}'
+    -d '{"title":"Demo","description":"Example task","participants":["alice"],"priority":2,"completed":false}'
+  expect "$B" "$ROUTE" 201 POST '/v1/tasks/demo-new' -H "$JSON" -H 'If-None-Match: *' \
+    -d '{}'
   expect "$B" "$ROUTE" 400 POST '/v1/tasks/alpha' -H "$JSON" \
-    -d '{"entryBody":{"name":"Invalid priority","priority":6}}'
+    -d '{"title":"Invalid priority","priority":6}'
   expect "$B" "$ROUTE" 412 POST '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: "99"' \
-    -d '{"entryBody":{"name":"Stale write","priority":2}}'
+    -d '{"title":"Stale write","priority":2}'
 
-  # PATCH /v1/tasks/{task}: 200, 400, 412
-  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks/alpha' -H "$JSON" \
-    -d '{"entryMutables":{"incrementVersion":true}}'
+  # PATCH /v1/tasks/{task-id}: 200, 201, 400, 412
+  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: *' \
+    -d '{"modifyFields":{"title":"Study","completed":true}}'
   expect "$B" "$ROUTE" 400 PATCH '/v1/tasks/alpha' -H "$JSON" -d '{}'
   expect "$B" "$ROUTE" 412 PATCH '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: "99"' \
-    -d '{"entryMutables":{"incrementVersion":true}}'
+    -d '{"modifyFields":{"title":"Study","completed":true}}'
 
-  # DELETE /v1/tasks/{task}: 204, 400, 412
-  expect "$B" "$ROUTE" 204 DELETE '/v1/tasks/alpha'
+  expect "$B" "$ROUTE" 201 PATCH '/v1/tasks/missing' -H "$JSON" -H 'If-None-Match: *' \
+    -d '{"modifyFields":{"participants":[]}}'
+  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks' -H "$JSON" \
+    -d '{"ops":[{"task-id":"missing","entryMutables":{"modifyFields":{"completed":false}}}]}'
+
+  # DELETE /v1/tasks/{task-id}: 204, 400, 412
+  expect "$B" "$ROUTE" 204 DELETE '/v1/tasks/alpha' -H 'If-Match: "1"'
   expect "$B" "$ROUTE" 400 DELETE '/v1/tasks/alpha' -H 'If-Match: not-a-version'
   expect "$B" "$ROUTE" 412 DELETE '/v1/tasks/alpha' -H 'If-Match: "99"'
 

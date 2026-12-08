@@ -1,11 +1,3 @@
-// STEPS 3-4 — The internal gRPC service (compile with `make gen-proto`).
-//
-// This is the running EXAMPLE (a key-value store); replace it with your own
-// service. Rules shown here:
-//   * every RPC has its OWN request and response message
-//   * streams carry a variable number of items (keys, entries)
-//   * errors are gRPC status codes, not fields in the messages
-//   * RPCs need not map 1:1 to REST operations (8 REST operations, 3 RPCs)
 syntax = "proto3";
 package stdl.v1;
 option go_package = "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1;stdlv1";
@@ -14,121 +6,104 @@ service STDList {
   // One task, a list, a prefix or a range; results stream back sorted.
   // NOT_FOUND only when a single task was asked for and it is missing.
   rpc Read(ReadRequest) returns (stream ReadResponse);
-  // One UpdateRequest per task; all are applied atomically when the client
-  // closes the stream. FAILED_PRECONDITION if any if_version differs.
-  rpc Update(stream UpdateRequest) returns (UpdateResponse);
-  // One DeleteRequest per task; applied atomically on close.
-  rpc Delete(stream DeleteRequest) returns (DeleteResponse);
-  // Not in Part I:
-  // rpc Watch(WatchRequest) returns (stream WatchResponse);
+  rpc Write(WriteRequest) returns (WriteResponse);
 }
 
-enum Consistency {
-  CONSISTENCY_UNSPECIFIED = 0;  // treated as SEQUENTIAL
-  CONSISTENCY_SEQUENTIAL = 1;
-  CONSISTENCY_LINEARIZABLE = 2;
-}
-
-message EntryBody {
-    string name = 1;
+message SetBody {
+    string title = 1;
     string description = 2;
     repeated string participants = 3;
-    int32 priority = 4;
+    optional int32 priority = 4; // Omitted on set means 5.
     bool completed = 5;
-    int64 version = 6;          // incremented on every write of this key
+    reserved 6;
+    reserved "version";
 }
 
 message Entry {
-  string task = 1;
-  EntryBody entryBody = 2;
+  string task_id = 1;
+  string title = 3;
+  string description = 4;
+  repeated string participants = 5;
+  int32 priority = 6;
+  bool completed = 7;
+  int64 version = 8;
+
+  reserved 2;
+  reserved "entryBody";
 }
 
 message ModifyAction {
-    bool nameMutable = 1;
-    bool descriptionMutable = 2;
-    bool participantsMutable = 3;
-    bool priorityMutable = 4;
-    bool completedMutable = 5;
-    bool versionMutable = 6;
-    bool appendParticipants = 7;
-    EntryBody entryBody = 8;
+  reserved 1 to 8, 14;
+  reserved "nameMutable", "descriptionMutable", "participantsMutable", "priorityMutable",
+           "completedMutable", "versionMutable", "appendParticipants", "entryBody", "append_participants";
+
+  optional string title = 9;
+  optional string description = 10;
+  ParticipantList participants = 11;       // Replace the list when present.
+  optional int32 priority = 12;
+  optional bool completed = 13;
 }
 
 message AppendAction {
     repeated string participants = 1;
 }
 
-// Enforces: Exactly one of `modify`, `append`, or `increment version`
 message EntryMutables {
+  reserved 3;
+  reserved "incrementVersion";
   oneof action {
     ModifyAction modifyFields = 1;
     AppendAction appendParticipants = 2;
-    bool incrementVersion = 3;
   }
 }
 
 // ---- Read --------------------------------------------------------------
-message ReadOneRequest {
-    string task = 1;
-    Consistency consistency = 2;
-}
-
-message ReadMultipleRequests {
-    repeated string tasks = 1; // task number filter
-    repeated string participants = 2; // task participants filter
-    repeated int32 priorities = 3; // task priorities filter
-    bool byCompleted = 4; // task completed filter
-    bool byOpen = 5; // task open filter
-    string prefix = 6; // task prefix filter
-    TaskRange range = 7; // task range filter [from, to)
-    SortOrder sort = 8;
-    int32 limit = 9;              // 0 = no limit
-    bool tasks_only = 10;           // entries carry only the task
-    Consistency consistency = 11;
-}
-
 message ReadRequest {
   oneof select {
-    ReadOneRequest oneRequest = 1; // read only one request
-    ReadMultipleRequests multipleRequests = 2; // read multiple requests
+    string task_id = 1;
+    TaskList task_ids = 2;
+    string prefix = 3;
+    TaskRange range = 4;
+    ParticipantList participants = 5;
+    PriorityList priorities = 6;
+    bool completed = 7;
   }
+  SortOrder sort = 8;
+  int32 limit = 9;
+  bool tasks_only = 10;
 }
-message TaskList  { repeated string tasks = 1; }
+message ParticipantList { repeated string participants = 1; }
+message PriorityList { repeated int32 priorities = 1; }
+message TaskList  { repeated string task_ids = 1; }
 message TaskRange { string from = 1; string to = 2; }  // empty = unbounded
 message SortOrder {
-  enum Field { FIELD_TASK = 0; FIELD_VERSION = 1; FIELD_PRIORITY = 2; }
+  enum Field { FIELD_TASK_ID = 0; FIELD_VERSION = 1; FIELD_PRIORITY = 2; }
   Field field = 1;
   bool descending = 2;          // ties are always broken by task, ascending
 }
 message ReadResponse {
   Entry entry = 1;              // one message per entry, in sort order
+  bool fin = 2;                  // true on the separate final message
 }
 
-// ---- Update ------------------------------------------------------------
-message UpdateRequest {
-  string task = 1;
+message WriteRequest {
+  repeated WriteItem items = 1;
+}
+message WriteItem {
+  string task_id = 1;
   oneof op {
-    EntryBody entryBody = 2;             // create or replace the value
-    EntryMutables entryMutable = 3;       // modify fields
+    SetBody entryBody = 2;
+    EntryMutables entryMutable = 3;
+    bool delete = 4;
   }
-  optional int64 if_version = 4; // CAS; 0 = task must not exist
+  optional int64 if_version = 5; // 0 requires absence; positive requires that version.
+  bool if_exists = 6;            // Mutually exclusive with a present if_version.
 }
-message UpdateResponse {
-  repeated Entry entries = 1;   // entries after the update, request order
-  repeated bool created = 2;    // per entry: did the key exist before?
+message WriteResponse {
+  repeated WriteItemResult results = 1;
 }
-
-// ---- Delete ------------------------------------------------------------
-message DeleteRequest {
-  string task = 1;
-  optional int64 if_version = 2;
+message WriteItemResult {
+  Entry entry = 1;
+  bool created = 2;
+  bool deleted = 3;
 }
-message DeleteResponse {
-  int32 deleted = 1;            // keys that existed (missing: no error)
-}
-
-// ---- Watch (not in Part I) ---------------------------------------------
-// message WatchRequest  { string prefix = 1; optional int64 since = 2; }
-// message WatchResponse {
-//   int64 revision = 1; Entry entry = 2; bool deleted = 3;
-// }

@@ -10,11 +10,9 @@ does not yet persist task changes or implement replicated state.
   deleting one or multiple tasks.
 - Collection filters for task IDs, participants, priorities, completion state,
   task-ID prefix/range, sorting, result limit, and task-only responses.
-- Per-task versions, `ETag` on single-task reads, and optional `If-Match` /
-  `ifVersion` checks on writes.
+- Server-managed task versions and ETags on single-task GET, POST, and PATCH.
 - RFC 9457 `application/problem+json` error responses.
-- Three internal gRPC methods: server-streaming `Read`, client-streaming
-  `Update`, and client-streaming `Delete`.
+- Two internal gRPC methods: server-streaming `Read` and unary batch `Write`.
 - Two-node demo: n2 serves REST on port 8081 and forwards its gRPC calls to n1
   on port 50051. The demo labels the HTTP node and shows the gRPC node in dummy
   task descriptions.
@@ -23,12 +21,50 @@ The dummy service starts each request with the same three tasks: `alpha`,
 `beta`, and `gamma`. Writes and deletes return simulated results; they do not
 change the task set for later requests.
 
-### Consistency scope
+New tasks start at version 1. Replacing or patching an existing task advances
+its version once, including a patch that changes several fields. POST defaults omitted title and description to empty strings, participants to an empty
+list, priority to 5, and completed to false, including on replacement. An empty
+object is valid. PATCH creates a missing task at version 1 by applying the mutation to POST defaults.
+An absence condition permits creation. Failed conditions return 412. These rules apply to both single and batch writes. Single-task POST accepts the writable fields directly. Single-task PATCH accepts
+one action, `modifyFields` or `appendParticipants`. In `modifyFields`, supply
+only the fields to change. Supplying `participants` replaces the list, and `[]` clears it. To append,
+use the separate `appendParticipants` action with zero to five names. A task holds up to five participants. Submit an edit and an append as
+two items in one batch if both are needed. Each batch item carries `task-id`,
+its content and any write condition. For example:
 
-The REST API exposes `sequential` and `linearizable` read options. At this
-stage, both are translated to `CONSISTENCY_UNSPECIFIED` (defined as sequential
-in the protobuf contract). No distributed consistency guarantee is enforced
-in Part I.
+```json
+{"ops":[{"task-id":"alpha","entryMutables":{"modifyFields":{"title":"Study"}}},{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}
+```
+
+The server forwards the items in order in one Write RPC. The dummy service
+evaluates each against its fixture. Ordered state transitions are part of Part II.
+
+Single-task POST, PATCH, and DELETE accept one optional header:
+
+| Header | Condition |
+|---|---|
+| `If-Match: "1"` | Match the current version, using its quoted positive decimal ETag. |
+| `If-Match: *` | The task exists. |
+| `If-None-Match: *` | The task is absent. |
+
+Batch POST and PATCH accept one active condition per item: `ifVersion: 0`
+requires absence, a positive `ifVersion` requires that version, and
+`ifExists: true` requires existence. Omit both for an unconditional write.
+Malformed or conflicting conditions return 400. A valid weak version tag or
+an unsatisfied condition returns 412. Its Problem detail identifies the `task-id`,
+condition and zero-based operation index. The `current` member is present
+when the task exists. Direct gRPC callers receive these details in
+`ErrorInfo` with reason `CONDITION_FAILED` and identifier metadata `task_id`. DELETE returns no ETag.
+
+Full responses contain task-id, title, description, participants, priority, completed and version at the top level of each entry. With tasksOnly=true, each entry contains only task-id. An empty append still advances the version or creates a missing task at version 1.
+
+Collection reads accept at most one selector: task-id, participant, priority,
+prefix, a range (from and/or to), or completed. Repeat task-id, participant,
+or priority to match any supplied value. Use completed=true for completed tasks
+and completed=false for incomplete tasks. Omit completed to include both.
+Sort by task-id (the default), priority or version; prefix the field with a
+minus sign for descending order. Ties use ascending task-id. An unknown sort
+value returns 400. Sorting, limit and tasksOnly can accompany any selector.
 
 ## REST API
 
@@ -37,34 +73,34 @@ in Part I.
 | `GET /v1/tasks` | Read a filtered, sorted task list | `200` |
 | `POST /v1/tasks` | Set a batch of task bodies | `200` |
 | `PATCH /v1/tasks` | Apply a batch of task mutations | `200` |
-| `DELETE /v1/tasks?task=...` | Delete a batch; missing tasks are ignored | `200` |
-| `GET /v1/tasks/{task}` | Read one task; returns its version in `ETag` | `200` |
-| `POST /v1/tasks/{task}` | Create or replace one task | `201` created, `200` replaced |
-| `PATCH /v1/tasks/{task}` | Modify one task | `200` |
-| `DELETE /v1/tasks/{task}` | Delete one task; a missing task is a no-op | `204` |
+| `DELETE /v1/tasks?task-id=...` | Delete a batch; missing tasks are ignored | `200` |
+| `GET /v1/tasks/{task-id}` | Read one task; returns its version in `ETag` | `200` |
+| `POST /v1/tasks/{task-id}` | Create or replace one task | `201` created, `200` replaced |
+| `PATCH /v1/tasks/{task-id}` | Modify or create one task | `200` modified, `201` created |
+| `DELETE /v1/tasks/{task-id}` | Delete one task; a missing task is a no-op | `204` |
 
 Error responses documented by the OpenAPI contract include `400` for invalid
-requests, `404` for a missing single task, and `412` for a failed version
+requests, `404` for a single-task GET of a missing task, and `412` for a failed version
 precondition. See `api/openapi.yaml` for request schemas and operation details.
 
 ### Example requests
 
 ```sh
 # Read tasks, optionally filtering and sorting them
-curl 'http://localhost:8080/v1/tasks?participant=alice&priority=1&sort=-priority'
+curl 'http://localhost:8080/v1/tasks?task-id=alpha&task-id=beta&sort=-task-id'
 
 # Read one task and its ETag
-curl -i 'http://localhost:8080/v1/tasks/alpha?consistency=sequential'
+curl -i 'http://localhost:8080/v1/tasks/alpha'
 
 # Create or replace one task
 curl -i -X POST 'http://localhost:8080/v1/tasks/demo' \
   -H 'Content-Type: application/json' \
-  -d '{"entryBody":{"name":"Demo","description":"Example task","participants":["alice"],"priority":2,"completed":false}}'
+  -d '{"title":"Demo","description":"Example task","participants":["alice"],"priority":2,"completed":false}'
 
 # Modify one task; exactly one mutation action is required
 curl -i -X PATCH 'http://localhost:8080/v1/tasks/alpha' \
   -H 'Content-Type: application/json' \
-  -d '{"entryMutables":{"incrementVersion":true}}'
+  -d '{"modifyFields":{"title":"Study","completed":true}}'
 
 # Delete one task, optionally checking its version
 curl -i -X DELETE 'http://localhost:8080/v1/tasks/alpha' \
@@ -73,18 +109,20 @@ curl -i -X DELETE 'http://localhost:8080/v1/tasks/alpha' \
 
 ## Build and run
 
-Requirements: Go 1.26 or newer, `make`, `curl`, and `protoc`
-([installation instructions](https://protobuf.dev/installation/)). The shell
-scripts and Makefile use POSIX commands; on Windows, run them from Git Bash or
-WSL.
+From `ds_project/src/`, use Go 1.26 or newer, GNU Make, `curl`, and `protoc`
+([installation instructions](https://protobuf.dev/installation/)). On Windows,
+run these commands in WSL.
 
 ```sh
 # One-time generator setup
 make setup
 
-# Build, start both nodes, and test the documented status codes on both ports
-./etc/demo.sh
+# Build, start both nodes, and run the status checks
+make demo
 ```
+
+`make check` runs the same two-node checks. The demo needs ports 8080, 8081,
+50051, and 50052 available.
 
 To run the nodes manually, use two terminals. Start n1 first:
 
@@ -102,7 +140,7 @@ make run2
 - n2 serves REST on `http://localhost:8081` and forwards its REST requests to
   n1's gRPC service.
 - The demo starts and stops its own processes. Do not start `make run` or
-  `make run2` separately when running `./etc/demo.sh`.
+  `make run2` separately when running `make demo`.
 
 ## API documentation and gRPC inspection
 
@@ -120,9 +158,9 @@ The gRPC server has reflection enabled. If `grpcurl` is installed:
 
 ```sh
 grpcurl -plaintext localhost:50051 list
-grpcurl -plaintext -d '{"oneRequest":{"task":"alpha"}}' \
+grpcurl -plaintext -d '{"task_id":"alpha"}' \
   localhost:50051 stdl.v1.STDList/Read
-grpcurl -plaintext -d '{"multipleRequests":{"prefix":"a"}}' \
+grpcurl -plaintext -d '{"prefix":"a"}' \
   localhost:50051 stdl.v1.STDList/Read
 ```
 

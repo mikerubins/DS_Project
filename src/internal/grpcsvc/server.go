@@ -2,14 +2,20 @@
 package grpcsvc
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"io"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/mikerubins/DS_Project/stdl/internal/mutation"
+	"github.com/mikerubins/DS_Project/stdl/internal/writecond"
 
 	stdlv1 "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
 )
@@ -23,41 +29,37 @@ func New(nodeID string) *Server {
 	return &Server{NodeID: nodeID}
 }
 
-// dummyTaskNames is the fixed task set returned by the Part I service.
-var dummyTaskNames = []string{"alpha", "beta", "gamma"}
+// dummyTaskIDs is the fixed task set returned by the Part I service.
+var dummyTaskIDs = []string{"alpha", "beta", "gamma"}
+
+const defaultPriority int32 = 5
 
 const dummyVersion int64 = 1
 
-// dummyEntry returns the fixed EntryBody for a known task. It also acts as
-// the existence check for Read, Update, and Delete operations.
-func dummyEntry(task string) *stdlv1.Entry {
-	switch task {
+// dummyEntry returns the fixed entry for a known task. It also acts as
+// the existence check for Read, Write, and Delete operations.
+func dummyEntry(taskID string) *stdlv1.Entry {
+	switch taskID {
 	case "alpha":
 		return &stdlv1.Entry{
-			Task: task,
-			EntryBody: &stdlv1.EntryBody{
-				Name: "Alpha", Description: "dummy alpha task",
-				Participants: []string{"alice", "bob"}, Priority: 1,
-				Completed: false, Version: dummyVersion,
-			},
+			TaskId: taskID,
+			Title:  "Alpha", Description: "dummy alpha task",
+			Participants: []string{"alice", "bob"}, Priority: 1,
+			Completed: false, Version: dummyVersion,
 		}
 	case "beta":
 		return &stdlv1.Entry{
-			Task: task,
-			EntryBody: &stdlv1.EntryBody{
-				Name: "Beta", Description: "dummy beta task",
-				Participants: []string{"bob"}, Priority: 3,
-				Completed: true, Version: dummyVersion,
-			},
+			TaskId: taskID,
+			Title:  "Beta", Description: "dummy beta task",
+			Participants: []string{"bob"}, Priority: 3,
+			Completed: true, Version: dummyVersion,
 		}
 	case "gamma":
 		return &stdlv1.Entry{
-			Task: task,
-			EntryBody: &stdlv1.EntryBody{
-				Name: "Gamma", Description: "dummy gamma task",
-				Participants: []string{"carol"}, Priority: 5,
-				Completed: false, Version: dummyVersion,
-			},
+			TaskId: taskID,
+			Title:  "Gamma", Description: "dummy gamma task",
+			Participants: []string{"carol"}, Priority: 5,
+			Completed: false, Version: dummyVersion,
 		}
 	default:
 		return nil
@@ -72,21 +74,21 @@ func dummyDescription(description, nodeID string) string {
 }
 
 func dummyEntryForNode(entry *stdlv1.Entry, nodeID string) *stdlv1.Entry {
-	if entry != nil && entry.GetEntryBody() != nil {
-		entry.EntryBody.Description = dummyDescription(entry.GetEntryBody().GetDescription(), nodeID)
+	if entry != nil {
+		entry.Description = dummyDescription(entry.GetDescription(), nodeID)
 	}
 	return entry
 }
 
-func dummyEntryList(tasks []string, tasksOnly bool, nodeID string) []*stdlv1.Entry {
-	entries := make([]*stdlv1.Entry, 0, len(tasks))
-	for _, task := range tasks {
-		entry := dummyEntry(task)
+func dummyEntryList(taskIDs []string, tasksOnly bool, nodeID string) []*stdlv1.Entry {
+	entries := make([]*stdlv1.Entry, 0, len(taskIDs))
+	for _, taskID := range taskIDs {
+		entry := dummyEntry(taskID)
 		if entry == nil {
 			continue
 		}
 		if tasksOnly {
-			entry = &stdlv1.Entry{Task: task}
+			entry = &stdlv1.Entry{TaskId: taskID}
 		} else {
 			entry = dummyEntryForNode(entry, nodeID)
 		}
@@ -101,112 +103,75 @@ func (s *Server) Read(req *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer)
 		return status.Error(codes.InvalidArgument, "read request is required")
 	}
 
-	var tasks []string
-	switch sel := req.GetSelect().(type) {
-	case *stdlv1.ReadRequest_OneRequest:
-		if sel.OneRequest == nil {
-			return status.Error(codes.InvalidArgument, "oneRequest is required")
+	if slices.Contains(req.GetTaskIds().GetTaskIds(), "") {
+		return status.Error(codes.InvalidArgument, "task-id cannot be empty")
+	}
+	if _, ok := stdlv1.SortOrder_Field_name[int32(req.GetSort().GetField())]; !ok {
+		return status.Errorf(codes.InvalidArgument, "invalid sort field %d", req.Sort.Field)
+	}
+	if req.Limit < 0 {
+		return status.Error(codes.InvalidArgument, "limit cannot be negative")
+	}
+	for _, priority := range req.GetPriorities().GetPriorities() {
+		if priority < 1 || priority > 5 {
+			return status.Errorf(codes.InvalidArgument, "priority %d must be between 1 and 5", priority)
 		}
-		task := sel.OneRequest.GetTask()
-		if task == "" {
-			return status.Error(codes.InvalidArgument, "task is required")
+	}
+	r := req.GetRange()
+	if r.GetFrom() != "" && r.GetTo() != "" && r.GetFrom() >= r.GetTo() {
+		return status.Error(codes.InvalidArgument, "range from must be less than range to")
+	}
+	var taskIDs []string
+	if single, ok := req.Select.(*stdlv1.ReadRequest_TaskId); ok {
+		if single.TaskId == "" {
+			return status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		entry := dummyEntry(task)
-		if entry == nil {
-			return status.Errorf(codes.NotFound, "task %q not found", task)
+		if dummyEntry(single.TaskId) == nil {
+			return status.Errorf(codes.NotFound, "task-id %q not found", single.TaskId)
 		}
-		entry = dummyEntryForNode(entry, s.NodeID)
+		taskIDs = []string{single.TaskId}
+	} else {
+		for _, taskID := range dummyTaskIDs {
+			body := dummyEntry(taskID)
+			switch sel := req.Select.(type) {
+			case *stdlv1.ReadRequest_TaskIds:
+				if ids := sel.TaskIds.GetTaskIds(); len(ids) > 0 && !slices.Contains(ids, taskID) {
+					continue
+				}
+			case *stdlv1.ReadRequest_Participants:
+				if names := sel.Participants.GetParticipants(); len(names) > 0 && !containsParticipant(body.Participants, names) {
+					continue
+				}
+			case *stdlv1.ReadRequest_Priorities:
+				if values := sel.Priorities.GetPriorities(); len(values) > 0 && !slices.Contains(values, body.Priority) {
+					continue
+				}
+			case *stdlv1.ReadRequest_Completed:
+				if body.Completed != sel.Completed {
+					continue
+				}
+			case *stdlv1.ReadRequest_Prefix:
+				if !strings.HasPrefix(taskID, sel.Prefix) {
+					continue
+				}
+			case *stdlv1.ReadRequest_Range:
+				if taskID < r.GetFrom() || (r.GetTo() != "" && taskID >= r.GetTo()) {
+					continue
+				}
+			}
+			taskIDs = append(taskIDs, taskID)
+		}
+	}
+	sortTaskIDs(taskIDs, req.Sort)
+	if n := int(req.Limit); n > 0 && n < len(taskIDs) {
+		taskIDs = taskIDs[:n]
+	}
+	for _, entry := range dummyEntryList(taskIDs, req.TasksOnly, s.NodeID) {
 		if err := stream.Send(&stdlv1.ReadResponse{Entry: entry}); err != nil {
 			return err
-			}
-			return nil
-
-	case *stdlv1.ReadRequest_MultipleRequests:
-		if sel.MultipleRequests == nil {
-			return status.Error(codes.InvalidArgument, "multipleRequests is required")
 		}
-		filter := sel.MultipleRequests
-
-		if filter.GetByCompleted() && filter.GetByOpen() {
-			return status.Error(codes.InvalidArgument, "byCompleted and byOpen cannot both be true")
-		}
-		if filter.GetLimit() < 0 {
-			return status.Error(codes.InvalidArgument, "limit cannot be negative")
-		}
-		for _, priority := range filter.GetPriorities() {
-			if priority < 1 || priority > 5 {
-				return status.Errorf(codes.InvalidArgument, "priority %d must be between 1 and 5", priority)
-			}
-		}
-		if r := filter.GetRange(); r != nil &&
-			r.GetFrom() != "" && r.GetTo() != "" && r.GetFrom() >= r.GetTo() {
-			return status.Error(codes.InvalidArgument, "range from must be less than range to")
-		}
-
-		if len(filter.GetTasks()) == 0 {
-			tasks = append(tasks, dummyTaskNames...)
-		} else {
-			seen := make(map[string]bool)
-			for _, task := range filter.GetTasks() {
-				if task == "" || task == "missing" || seen[task] {
-					continue
-					}
-				if dummyEntry(task) != nil {
-					tasks = append(tasks, task)
-					seen[task] = true
-				}
-			}
-		}
-
-		filtered := make([]string, 0, len(tasks))
-		for _, task := range tasks {
-			entry := dummyEntry(task)
-			if entry == nil {
-				continue
-			}
-			body := entry.GetEntryBody()
-
-			if len(filter.GetParticipants()) > 0 && !containsParticipant(body.GetParticipants(), filter.GetParticipants()) {
-				continue
-			}
-			if len(filter.GetPriorities()) > 0 && !containsInt32(filter.GetPriorities(), body.GetPriority()) {
-				continue
-			}
-			if filter.GetByCompleted() && !body.GetCompleted() {
-				continue
-			}
-			if filter.GetByOpen() && body.GetCompleted() {
-				continue
-			}
-			if filter.GetPrefix() != "" && !strings.HasPrefix(task, filter.GetPrefix()) {
-				continue
-			}
-			if r := filter.GetRange(); r != nil &&
-				((r.GetFrom() != "" && task < r.GetFrom()) ||
-					(r.GetTo() != "" && task >= r.GetTo())) {
-				continue
-			}
-			filtered = append(filtered, task)
-				}
-		tasks = filtered
-
-		sortTasks(tasks, filter.GetSort())
-		if n := int(filter.GetLimit()); n > 0 && n < len(tasks) {
-			tasks = tasks[:n]
-		}
-
-		for _, entry := range dummyEntryList(tasks, filter.GetTasksOnly(), s.NodeID) {
-			if err := stream.Send(&stdlv1.ReadResponse{Entry: entry}); err != nil {
-				return err
-							}
-						}
-		return nil
-
-	case nil:
-		return status.Error(codes.InvalidArgument, "read selector is required")
-	default:
-		return status.Error(codes.InvalidArgument, "unsupported read selector")
 	}
+	return stream.Send(&stdlv1.ReadResponse{Fin: true})
 }
 
 func containsParticipant(have, wanted []string) bool {
@@ -215,270 +180,201 @@ func containsParticipant(have, wanted []string) bool {
 			if candidate == participant {
 				return true
 			}
-				}
-			}
-	return false
-}
-
-func containsInt32(have []int32, wanted int32) bool {
-	for _, candidate := range have {
-		if candidate == wanted {
-			return true
 		}
 	}
 	return false
 }
 
-func sortTasks(tasks []string, order *stdlv1.SortOrder) {
-	sort.Slice(tasks, func(i, j int) bool {
-		left, right := dummyEntry(tasks[i]), dummyEntry(tasks[j])
+func sortTaskIDs(taskIDs []string, order *stdlv1.SortOrder) {
+	sort.Slice(taskIDs, func(i, j int) bool {
+		left, right := dummyEntry(taskIDs[i]), dummyEntry(taskIDs[j])
 		if order == nil {
-			return tasks[i] < tasks[j]
+			return taskIDs[i] < taskIDs[j]
 		}
 
 		switch order.GetField() {
-		case stdlv1.SortOrder_FIELD_TASK:
-			if tasks[i] != tasks[j] {
+		case stdlv1.SortOrder_FIELD_TASK_ID:
+			if taskIDs[i] != taskIDs[j] {
 				if order.GetDescending() {
-					return tasks[i] > tasks[j]
-	}
-				return tasks[i] < tasks[j]
+					return taskIDs[i] > taskIDs[j]
+				}
+				return taskIDs[i] < taskIDs[j]
 			}
 		case stdlv1.SortOrder_FIELD_VERSION:
-			if left.GetEntryBody().GetVersion() != right.GetEntryBody().GetVersion() {
+			if left.GetVersion() != right.GetVersion() {
 				if order.GetDescending() {
-					return left.GetEntryBody().GetVersion() > right.GetEntryBody().GetVersion()
+					return left.GetVersion() > right.GetVersion()
 				}
-				return left.GetEntryBody().GetVersion() < right.GetEntryBody().GetVersion()
+				return left.GetVersion() < right.GetVersion()
 			}
 		case stdlv1.SortOrder_FIELD_PRIORITY:
-			if left.GetEntryBody().GetPriority() != right.GetEntryBody().GetPriority() {
+			if left.GetPriority() != right.GetPriority() {
 				if order.GetDescending() {
-					return left.GetEntryBody().GetPriority() > right.GetEntryBody().GetPriority()
+					return left.GetPriority() > right.GetPriority()
 				}
-				return left.GetEntryBody().GetPriority() < right.GetEntryBody().GetPriority()
+				return left.GetPriority() < right.GetPriority()
+			}
 		}
-	}
-		return tasks[i] < tasks[j]
+		return taskIDs[i] < taskIDs[j]
 	})
 }
 
-// Update is a client-streaming RPC; all dummy updates are validated before a reply.
-func (s *Server) Update(stream stdlv1.STDList_UpdateServer) error {
-	reqs, err := recvAll[stdlv1.UpdateRequest](stream.Recv)
-	if err != nil {
-		return err
-	}
+// Write validates the complete batch before returning dummy entries.
+func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.WriteResponse, error) {
+	reqs := batch.GetItems()
 	if len(reqs) == 0 {
-		return status.Error(codes.InvalidArgument, "at least one update is required")
+		return nil, status.Error(codes.InvalidArgument, "at least one write is required")
 	}
 
 	// Validate the complete batch before computing or returning any entries.
-	for _, req := range reqs {
+	for i, req := range reqs {
 		if req == nil {
-			return status.Error(codes.InvalidArgument, "update request cannot be null")
+			return nil, status.Error(codes.InvalidArgument, "write item cannot be null")
 		}
-		if req.GetTask() == "" {
-			return status.Error(codes.InvalidArgument, "task is required")
+		if req.GetTaskId() == "" {
+			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		entry := dummyEntry(req.GetTask())
-		if entry == nil {
-			if req.IfVersion != nil && req.GetIfVersion() != 0 {
-				return status.Errorf(codes.FailedPrecondition, "task %q does not exist", req.GetTask())
-			}
-		} else {
-			if req.IfVersion != nil {
-				if req.GetIfVersion() == 0 {
-					return status.Errorf(codes.FailedPrecondition, "task %q already exists", req.GetTask())
-				}
-				if req.GetIfVersion() != dummyVersion {
-					return status.Errorf(codes.FailedPrecondition, "task %q is at version %d, not %d",
-						req.GetTask(), dummyVersion, req.GetIfVersion())
+		if err := writecond.Validate(i, req.TaskId, req.IfVersion, req.IfExists); err != nil {
+			return nil, err
 		}
-	}
+		if err := validateWriteFields(req); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, req.TaskId, err)
 		}
 		if req.GetOp() == nil {
-			return status.Errorf(codes.InvalidArgument, "task %q: no update operation", req.GetTask())
+			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: no write operation", req.GetTaskId())
 		}
 		switch op := req.GetOp().(type) {
-		case *stdlv1.UpdateRequest_EntryBody:
+		case *stdlv1.WriteItem_EntryBody:
 			if err := validateDummyBody(op.EntryBody); err != nil {
-				return status.Errorf(codes.InvalidArgument, "task %q: %v", req.GetTask(), err)
+				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", req.GetTaskId(), err)
 			}
-		case *stdlv1.UpdateRequest_EntryMutable:
-			if action, ok := op.EntryMutable.GetAction().(*stdlv1.EntryMutables_ModifyFields); ok &&
-				action.ModifyFields != nil {
-				if err := validateDummyBody(action.ModifyFields.GetEntryBody()); err != nil {
-					return status.Errorf(codes.InvalidArgument, "task %q: %v", req.GetTask(), err)
-				}
+		case *stdlv1.WriteItem_EntryMutable:
+			if err := mutation.Validate(op.EntryMutable); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, req.TaskId, err)
 			}
 		}
 	}
 
-	out := &stdlv1.UpdateResponse{}
-	for _, req := range reqs {
-		entry := dummyEntry(req.GetTask())
+	out := &stdlv1.WriteResponse{}
+	deleted := make(map[string]bool)
+	for i, req := range reqs {
+		entry := dummyEntry(req.GetTaskId())
 		created := entry == nil
-		body := baseDummyBody(entry)
+		current := entry.GetVersion()
+		switch {
+		case req.IfExists && created:
+			return nil, writecond.Failed(i, req.TaskId, "ifExists=true", current)
+		case req.IfVersion != nil && *req.IfVersion != current:
+			return nil, writecond.Failed(i, req.TaskId, fmt.Sprintf("ifVersion=%d", *req.IfVersion), current)
+		}
 
 		switch op := req.GetOp().(type) {
-		case *stdlv1.UpdateRequest_EntryBody:
-			if op.EntryBody == nil {
-				return status.Errorf(codes.InvalidArgument, "task %q: entryBody is required", req.GetTask())
+		case *stdlv1.WriteItem_Delete:
+			if !op.Delete {
+				return nil, status.Error(codes.InvalidArgument, "delete must be true")
 			}
-			body = cloneEntryBody(op.EntryBody)
-			body.Version = baseDummyBody(entry).GetVersion() + 1
+			out.Results = append(out.Results, &stdlv1.WriteItemResult{Deleted: entry != nil && !deleted[req.TaskId]})
+			deleted[req.TaskId] = true
+			continue
+		case *stdlv1.WriteItem_EntryBody:
+			set := op.EntryBody
+			priority := defaultPriority
+			if set.Priority != nil {
+				priority = *set.Priority
+			}
+			entry = &stdlv1.Entry{TaskId: req.TaskId,
+				Title: set.Title, Description: set.Description, Participants: slices.Clone(set.Participants),
+				Priority: priority, Completed: set.Completed,
+			}
 
-		case *stdlv1.UpdateRequest_EntryMutable:
-			body, err = applyDummyMutation(body, op.EntryMutable)
-			if err != nil {
-				return status.Errorf(codes.InvalidArgument, "task %q: %v", req.GetTask(), err)
+		case *stdlv1.WriteItem_EntryMutable:
+			if created {
+				entry = &stdlv1.Entry{TaskId: req.TaskId, Priority: defaultPriority}
+			} else {
+				dummyEntryForNode(entry, s.NodeID)
 			}
-			body.Version++
+			if err := applyDummyMutation(entry, op.EntryMutable); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", req.TaskId, err)
+			}
 		default:
-			return status.Errorf(codes.InvalidArgument, "task %q: unsupported update operation", req.GetTask())
+			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: unsupported update operation", req.GetTaskId())
 		}
-		body.Description = dummyDescription(body.GetDescription(), s.NodeID)
-		out.Entries = append(out.Entries, &stdlv1.Entry{Task: req.GetTask(), EntryBody: body})
-		out.Created = append(out.Created, created)
+		version, err := nextVersion(current)
+		if err != nil {
+			return nil, err
+		}
+		entry.Version = version
+		out.Results = append(out.Results, &stdlv1.WriteItemResult{Entry: entry, Created: created})
 	}
-	return stream.SendAndClose(out)
+	return out, nil
 }
 
-func baseDummyBody(entry *stdlv1.Entry) *stdlv1.EntryBody {
-	if entry != nil && entry.GetEntryBody() != nil {
-		return cloneEntryBody(entry.GetEntryBody())
+func nextVersion(current int64) (int64, error) {
+	if current == math.MaxInt64 {
+		return 0, status.Error(codes.OutOfRange, "task version exhausted")
 	}
-	return &stdlv1.EntryBody{Version: dummyVersion}
+	return current + 1, nil
 }
 
-func cloneEntryBody(body *stdlv1.EntryBody) *stdlv1.EntryBody {
+// Old binary clients can still send the retired fields as protobuf unknowns.
+// Reject precisely the reserved tags and preserve ordinary protobuf extensibility.
+func validateWriteFields(item *stdlv1.WriteItem) error {
+	mutation := item.GetEntryMutable()
+	modify := mutation.GetModifyFields()
+	for _, message := range []proto.Message{item.GetEntryBody(), mutation, modify} {
+		m := message.ProtoReflect()
+		for unknown := m.GetUnknown(); len(unknown) > 0; {
+			tag, _, n := protowire.ConsumeField(unknown)
+			if n < 0 {
+				return protowire.ParseError(n)
+			}
+			if m.Descriptor().ReservedRanges().Has(tag) {
+				return fmt.Errorf("%s field %d is retired", m.Descriptor().Name(), tag)
+			}
+			unknown = unknown[n:]
+		}
+	}
+	return nil
+}
+
+func validateDummyBody(body *stdlv1.SetBody) error {
 	if body == nil {
-		return &stdlv1.EntryBody{Version: dummyVersion}
+		return fmt.Errorf("entryBody is required")
 	}
-	return &stdlv1.EntryBody{
-		Name: body.GetName(), Description: body.GetDescription(),
-		Participants: append([]string(nil), body.GetParticipants()...),
-		Priority:     body.GetPriority(), Completed: body.GetCompleted(),
-		Version: body.GetVersion(),
-	}
-}
-
-func validateDummyBody(body *stdlv1.EntryBody) error {
-	if body == nil {
-		return nil
-	}
-	if body.GetPriority() != 0 && (body.GetPriority() < 1 || body.GetPriority() > 5) {
+	if body.Priority != nil && (*body.Priority < 1 || *body.Priority > 5) {
 		return fmt.Errorf("priority must be between 1 and 5")
 	}
-	if len(body.GetParticipants()) > 5 {
+	if len(body.GetParticipants()) > mutation.MaxParticipants {
 		return fmt.Errorf("participants cannot contain more than 5 entries")
 	}
 	return nil
 }
 
-func applyDummyMutation(body *stdlv1.EntryBody, mutables *stdlv1.EntryMutables) (*stdlv1.EntryBody, error) {
-	if mutables == nil {
-		return nil, errors.New("entryMutables is required")
-	}
+// Write has validated the oneof and every supplied property before applying it.
+func applyDummyMutation(body *stdlv1.Entry, mutables *stdlv1.EntryMutables) error {
 	switch action := mutables.GetAction().(type) {
 	case *stdlv1.EntryMutables_ModifyFields:
-		if action.ModifyFields == nil {
-			return nil, errors.New("modifyFields is required")
+		p := action.ModifyFields
+		if p.Title != nil {
+			body.Title = *p.Title
 		}
-		modify := action.ModifyFields
-		if modify.GetNameMutable() {
-			body.Name = modify.GetEntryBody().GetName()
+		if p.Description != nil {
+			body.Description = *p.Description
 		}
-		if modify.GetDescriptionMutable() {
-			body.Description = modify.GetEntryBody().GetDescription()
+		if p.Priority != nil {
+			body.Priority = *p.Priority
 		}
-		if modify.GetParticipantsMutable() {
-			body.Participants = append([]string(nil), modify.GetEntryBody().GetParticipants()...)
+		if p.Completed != nil {
+			body.Completed = *p.Completed
 		}
-		if modify.GetPriorityMutable() {
-			body.Priority = modify.GetEntryBody().GetPriority()
-		}
-		if modify.GetCompletedMutable() {
-			body.Completed = modify.GetEntryBody().GetCompleted()
-		}
-		if modify.GetVersionMutable() {
-			body.Version = modify.GetEntryBody().GetVersion()
-		}
-		if modify.GetAppendParticipants() {
-			body.Participants = append(body.Participants, modify.GetEntryBody().GetParticipants()...)
+		if p.Participants != nil {
+			body.Participants = slices.Clone(p.Participants.Participants)
 		}
 	case *stdlv1.EntryMutables_AppendParticipants:
-		if action.AppendParticipants == nil {
-			return nil, errors.New("appendParticipants is required")
+		if len(body.Participants)+len(action.AppendParticipants.Participants) > mutation.MaxParticipants {
+			return fmt.Errorf("resulting list exceeds five participants")
 		}
-		body.Participants = append(body.Participants, action.AppendParticipants.GetParticipants()...)
-	case *stdlv1.EntryMutables_IncrementVersion:
-		// The write itself increments the version below.
-	default:
-		return nil, errors.New("exactly one mutation action is required")
+		body.Participants = append(body.Participants, action.AppendParticipants.Participants...)
 	}
-	if err := validateDummyBody(body); err != nil {
-		return nil, err
-	}
-	return body, nil
-}
-
-// Delete is a client-streaming RPC. Missing dummy tasks are successful no-ops.
-func (s *Server) Delete(stream stdlv1.STDList_DeleteServer) error {
-	reqs, err := recvAll[stdlv1.DeleteRequest](stream.Recv)
-	if err != nil {
-		return err
-	}
-	if len(reqs) == 0 {
-		return status.Error(codes.InvalidArgument, "at least one delete is required")
-	}
-
-	seen := make(map[string]bool)
-	var deleted int32
-	for _, req := range reqs {
-		if req == nil {
-			return status.Error(codes.InvalidArgument, "delete request cannot be null")
-		}
-		if req.GetTask() == "" {
-			return status.Error(codes.InvalidArgument, "task is required")
-		}
-
-		entry := dummyEntry(req.GetTask())
-		if entry == nil {
-			if req.IfVersion != nil && req.GetIfVersion() != 0 {
-				return status.Errorf(codes.FailedPrecondition, "task %q does not exist", req.GetTask())
-			}
-			continue
-		}
-		if req.IfVersion != nil {
-			if req.GetIfVersion() == 0 {
-				return status.Errorf(codes.FailedPrecondition, "task %q already exists", req.GetTask())
-			}
-			if req.GetIfVersion() != dummyVersion {
-				return status.Errorf(codes.FailedPrecondition, "task %q is at version %d, not %d",
-					req.GetTask(), dummyVersion, req.GetIfVersion())
-			}
-		}
-		if !seen[req.GetTask()] {
-			seen[req.GetTask()] = true
-			deleted++
-		}
-	}
-	return stream.SendAndClose(&stdlv1.DeleteResponse{Deleted: deleted})
-}
-
-// recvAll reads a client stream until the client closes it (io.EOF).
-func recvAll[T any](recv func() (*T, error)) ([]*T, error) {
-	var all []*T
-	for {
-		m, err := recv()
-		if errors.Is(err, io.EOF) {
-			return all, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, m)
-	}
+	return nil
 }
