@@ -10,51 +10,33 @@ service STDList {
 }
 
 message SetBody {
-    string title = 1;
-    string description = 2;
-    repeated string participants = 3;
-    optional int32 priority = 4; // Omitted on set means 5.
-    bool completed = 5;
-    reserved 6;
-    reserved "version";
+  string title = 1;
+  string description = 2;
+  repeated string participants = 3;
+  optional int32 priority = 4; // Omitted on set means 5.
+  bool completed = 5;
 }
 
 message Entry {
   string task_id = 1;
-  string title = 3;
-  string description = 4;
-  repeated string participants = 5;
-  int32 priority = 6;
-  bool completed = 7;
-  int64 version = 8;
-
-  reserved 2;
-  reserved "entryBody";
+  string title = 2;
+  string description = 3;
+  repeated string participants = 4;
+  int32 priority = 5;
+  bool completed = 6;
+  int64 version = 7;
 }
 
 message ModifyAction {
-  reserved 1 to 8, 14;
-  reserved "nameMutable", "descriptionMutable", "participantsMutable", "priorityMutable",
-           "completedMutable", "versionMutable", "appendParticipants", "entryBody", "append_participants";
-
-  optional string title = 9;
-  optional string description = 10;
-  ParticipantList participants = 11;       // Replace the list when present.
-  optional int32 priority = 12;
-  optional bool completed = 13;
+  optional string title = 1;
+  optional string description = 2;
+  ParticipantList participants = 3; // Replace the list when present.
+  optional int32 priority = 4;
+  optional bool completed = 5;
 }
 
 message AppendAction {
-    repeated string participants = 1;
-}
-
-message EntryMutables {
-  reserved 3;
-  reserved "incrementVersion";
-  oneof action {
-    ModifyAction modifyFields = 1;
-    AppendAction appendParticipants = 2;
-  }
+  repeated string participants = 1;
 }
 
 // ---- Read --------------------------------------------------------------
@@ -87,23 +69,24 @@ message ReadResponse {
 }
 
 message WriteRequest {
-  repeated WriteItem items = 1;
+  repeated Op ops = 1;
 }
-message WriteItem {
+message Op {
   string task_id = 1;
-  oneof op {
-    SetBody entryBody = 2;
-    EntryMutables entryMutable = 3;
-    bool delete = 4;
+  oneof action {
+    SetBody set = 2;
+    ModifyAction modify_fields = 3;
+    AppendAction append_participants = 4;
+    bool delete = 5;
   }
-  optional int64 if_version = 5; // 0 requires absence; positive requires that version.
-  bool if_exists = 6;            // Mutually exclusive with a present if_version.
+  optional int64 if_version = 6; // 0 requires absence; positive requires that version.
+  bool if_exists = 7;            // Mutually exclusive with a present if_version.
 }
-message WriteResponse {
-  repeated WriteItemResult results = 1;
-}
-message WriteItemResult {
+message OpResult {
   Entry entry = 1;
   bool created = 2;
   bool deleted = 3;
+}
+message WriteResponse {
+  repeated OpResult results = 1;
 }

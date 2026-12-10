@@ -11,8 +11,6 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/mikerubins/DS_Project/stdl/internal/mutation"
 	"github.com/mikerubins/DS_Project/stdl/internal/writecond"
@@ -221,90 +219,87 @@ func sortTaskIDs(taskIDs []string, order *stdlv1.SortOrder) {
 
 // Write validates the complete batch before returning dummy entries.
 func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.WriteResponse, error) {
-	reqs := batch.GetItems()
-	if len(reqs) == 0 {
+	ops := batch.GetOps()
+	if len(ops) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one write is required")
 	}
 
 	// Validate the complete batch before computing or returning any entries.
-	for i, req := range reqs {
-		if req == nil {
+	for i, op := range ops {
+		if op == nil {
 			return nil, status.Error(codes.InvalidArgument, "write item cannot be null")
 		}
-		if req.GetTaskId() == "" {
+		if op.GetTaskId() == "" {
 			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		if err := writecond.Validate(i, req.TaskId, req.IfVersion, req.IfExists); err != nil {
+		if err := writecond.Validate(i, op.TaskId, op.IfVersion, op.IfExists); err != nil {
 			return nil, err
 		}
-		if err := validateWriteFields(req); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, req.TaskId, err)
+		if op.GetAction() == nil {
+			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: no write operation", op.GetTaskId())
 		}
-		if req.GetOp() == nil {
-			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: no write operation", req.GetTaskId())
-		}
-		switch op := req.GetOp().(type) {
-		case *stdlv1.WriteItem_EntryBody:
-			if err := validateDummyBody(op.EntryBody); err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", req.GetTaskId(), err)
+		switch action := op.GetAction().(type) {
+		case *stdlv1.Op_Set:
+			if err := validateDummyBody(action.Set); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", op.GetTaskId(), err)
 			}
-		case *stdlv1.WriteItem_EntryMutable:
-			if err := mutation.Validate(op.EntryMutable); err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, req.TaskId, err)
+		case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
+			if err := mutation.Validate(op); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, op.TaskId, err)
 			}
 		}
 	}
 
 	out := &stdlv1.WriteResponse{}
 	deleted := make(map[string]bool)
-	for i, req := range reqs {
-		entry := dummyEntry(req.GetTaskId())
+	for i, op := range ops {
+		entry := dummyEntry(op.GetTaskId())
 		created := entry == nil
 		current := entry.GetVersion()
 		switch {
-		case req.IfExists && created:
-			return nil, writecond.Failed(i, req.TaskId, "ifExists=true", current)
-		case req.IfVersion != nil && *req.IfVersion != current:
-			return nil, writecond.Failed(i, req.TaskId, fmt.Sprintf("ifVersion=%d", *req.IfVersion), current)
+		case op.IfExists && created:
+			return nil, writecond.Failed(i, op.TaskId, "ifExists=true", current)
+		case op.IfVersion != nil && *op.IfVersion != current:
+			return nil, writecond.Failed(i, op.TaskId, fmt.Sprintf("ifVersion=%d", *op.IfVersion), current)
 		}
 
-		switch op := req.GetOp().(type) {
-		case *stdlv1.WriteItem_Delete:
-			if !op.Delete {
+		switch action := op.GetAction().(type) {
+		case *stdlv1.Op_Delete:
+			if !action.Delete {
 				return nil, status.Error(codes.InvalidArgument, "delete must be true")
 			}
-			out.Results = append(out.Results, &stdlv1.WriteItemResult{Deleted: entry != nil && !deleted[req.TaskId]})
-			deleted[req.TaskId] = true
+			out.Results = append(out.Results, &stdlv1.OpResult{Deleted: entry != nil && !deleted[op.TaskId]})
+			deleted[op.TaskId] = true
 			continue
-		case *stdlv1.WriteItem_EntryBody:
-			set := op.EntryBody
+		case *stdlv1.Op_Set:
+			set := action.Set
 			priority := defaultPriority
 			if set.Priority != nil {
 				priority = *set.Priority
 			}
-			entry = &stdlv1.Entry{TaskId: req.TaskId,
+			entry = &stdlv1.Entry{TaskId: op.TaskId,
 				Title: set.Title, Description: set.Description, Participants: slices.Clone(set.Participants),
 				Priority: priority, Completed: set.Completed,
 			}
 
-		case *stdlv1.WriteItem_EntryMutable:
+		case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
 			if created {
-				entry = &stdlv1.Entry{TaskId: req.TaskId, Priority: defaultPriority}
+				entry = &stdlv1.Entry{TaskId: op.TaskId, Priority: defaultPriority}
 			} else {
 				dummyEntryForNode(entry, s.NodeID)
 			}
-			if err := applyDummyMutation(entry, op.EntryMutable); err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", req.TaskId, err)
+			if err := applyDummyMutation(entry, op); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", op.TaskId, err)
 			}
 		default:
-			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: unsupported update operation", req.GetTaskId())
+			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: unsupported update operation", op.GetTaskId())
 		}
 		version, err := nextVersion(current)
 		if err != nil {
 			return nil, err
 		}
 		entry.Version = version
-		out.Results = append(out.Results, &stdlv1.WriteItemResult{Entry: entry, Created: created})
+		out.Results = append(out.Results, &stdlv1.OpResult{Entry: entry, Created: created})
 	}
 	return out, nil
 }
@@ -314,27 +309,6 @@ func nextVersion(current int64) (int64, error) {
 		return 0, status.Error(codes.OutOfRange, "task version exhausted")
 	}
 	return current + 1, nil
-}
-
-// Old binary clients can still send the retired fields as protobuf unknowns.
-// Reject precisely the reserved tags and preserve ordinary protobuf extensibility.
-func validateWriteFields(item *stdlv1.WriteItem) error {
-	mutation := item.GetEntryMutable()
-	modify := mutation.GetModifyFields()
-	for _, message := range []proto.Message{item.GetEntryBody(), mutation, modify} {
-		m := message.ProtoReflect()
-		for unknown := m.GetUnknown(); len(unknown) > 0; {
-			tag, _, n := protowire.ConsumeField(unknown)
-			if n < 0 {
-				return protowire.ParseError(n)
-			}
-			if m.Descriptor().ReservedRanges().Has(tag) {
-				return fmt.Errorf("%s field %d is retired", m.Descriptor().Name(), tag)
-			}
-			unknown = unknown[n:]
-		}
-	}
-	return nil
 }
 
 func validateDummyBody(body *stdlv1.SetBody) error {
@@ -351,9 +325,9 @@ func validateDummyBody(body *stdlv1.SetBody) error {
 }
 
 // Write has validated the oneof and every supplied property before applying it.
-func applyDummyMutation(body *stdlv1.Entry, mutables *stdlv1.EntryMutables) error {
-	switch action := mutables.GetAction().(type) {
-	case *stdlv1.EntryMutables_ModifyFields:
+func applyDummyMutation(body *stdlv1.Entry, op *stdlv1.Op) error {
+	switch action := op.GetAction().(type) {
+	case *stdlv1.Op_ModifyFields:
 		p := action.ModifyFields
 		if p.Title != nil {
 			body.Title = *p.Title
@@ -370,7 +344,7 @@ func applyDummyMutation(body *stdlv1.Entry, mutables *stdlv1.EntryMutables) erro
 		if p.Participants != nil {
 			body.Participants = slices.Clone(p.Participants.Participants)
 		}
-	case *stdlv1.EntryMutables_AppendParticipants:
+	case *stdlv1.Op_AppendParticipants:
 		if len(body.Participants)+len(action.AppendParticipants.Participants) > mutation.MaxParticipants {
 			return fmt.Errorf("resulting list exceeds five participants")
 		}

@@ -16,7 +16,6 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -237,10 +236,10 @@ func TestDirectWriteConditions(t *testing.T) {
 		{"conflict", "new", proto.Int64(0), true, codes.InvalidArgument, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			set := &pb.WriteItem_EntryBody{EntryBody: &pb.SetBody{Priority: proto.Int32(2)}}
-			out, err := c.Write(t.Context(), &pb.WriteRequest{Items: []*pb.WriteItem{
-				{TaskId: "beta", Op: set},
-				{TaskId: tc.task, IfVersion: tc.version, IfExists: tc.exists, Op: set},
+			set := &pb.Op_Set{Set: &pb.SetBody{Priority: proto.Int32(2)}}
+			out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{
+				{TaskId: "beta", Action: set},
+				{TaskId: tc.task, IfVersion: tc.version, IfExists: tc.exists, Action: set},
 			}})
 			if status.Code(err) != tc.code || (err != nil && out != nil) {
 				t.Fatalf("write: %v %v", out, err)
@@ -259,55 +258,6 @@ func TestDirectWriteConditions(t *testing.T) {
 				if tc.task == "new" && present || tc.task == "alpha" && current != "1" {
 					t.Fatalf("current: %v", info.Metadata)
 				}
-			}
-		})
-	}
-}
-
-func TestLegacyWriteFieldsOverGRPC(t *testing.T) {
-	c := newTestRPCClient(t, grpcsvc.New("test"))
-	for _, tc := range []struct {
-		location string
-		tag      protowire.Number
-		code     codes.Code
-	}{
-		{"set", 6, codes.InvalidArgument},
-		{"modify", 1, codes.InvalidArgument},
-		{"modify", 14, codes.InvalidArgument},
-		{"modify", 7, codes.InvalidArgument},
-		{"modify", 8, codes.InvalidArgument},
-		{"modify", 99, codes.OK},
-		{"modify", 6, codes.InvalidArgument},
-		{"action", 3, codes.InvalidArgument},
-		{"set", 99, codes.OK},
-	} {
-		t.Run(tc.location+strconv.Itoa(int(tc.tag)), func(t *testing.T) {
-			content := &pb.SetBody{Priority: proto.Int32(1)}
-			modify := &pb.ModifyAction{Priority: proto.Int32(1)}
-			mutation := &pb.EntryMutables{Action: &pb.EntryMutables_ModifyFields{ModifyFields: modify}}
-			item := &pb.WriteItem{TaskId: "alpha", Op: &pb.WriteItem_EntryMutable{EntryMutable: mutation}}
-			var target proto.Message = content
-			switch tc.location {
-			case "set":
-				item.Op = &pb.WriteItem_EntryBody{EntryBody: content}
-			case "modify":
-				target = modify
-			case "action":
-				target = mutation
-			}
-			raw := protowire.AppendVarint(protowire.AppendTag(nil, tc.tag, protowire.VarintType), 1)
-			if tc.tag == 14 {
-				// This was a length-delimited ParticipantList.
-				names, err := proto.Marshal(&pb.ParticipantList{Participants: []string{"sam"}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				raw = protowire.AppendBytes(protowire.AppendTag(nil, tc.tag, protowire.BytesType), names)
-			}
-			target.ProtoReflect().SetUnknown(raw)
-			_, err := c.Write(t.Context(), &pb.WriteRequest{Items: []*pb.WriteItem{item}})
-			if status.Code(err) != tc.code {
-				t.Fatal(err)
 			}
 		})
 	}

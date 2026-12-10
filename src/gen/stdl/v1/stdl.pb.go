@@ -67,7 +67,7 @@ func (x SortOrder_Field) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SortOrder_Field.Descriptor instead.
 func (SortOrder_Field) EnumDescriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{10, 0}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{9, 0}
 }
 
 type SetBody struct {
@@ -149,12 +149,12 @@ func (x *SetBody) GetCompleted() bool {
 type Entry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
-	Participants  []string               `protobuf:"bytes,5,rep,name=participants,proto3" json:"participants,omitempty"`
-	Priority      int32                  `protobuf:"varint,6,opt,name=priority,proto3" json:"priority,omitempty"`
-	Completed     bool                   `protobuf:"varint,7,opt,name=completed,proto3" json:"completed,omitempty"`
-	Version       int64                  `protobuf:"varint,8,opt,name=version,proto3" json:"version,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Participants  []string               `protobuf:"bytes,4,rep,name=participants,proto3" json:"participants,omitempty"`
+	Priority      int32                  `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
+	Completed     bool                   `protobuf:"varint,6,opt,name=completed,proto3" json:"completed,omitempty"`
+	Version       int64                  `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -240,11 +240,11 @@ func (x *Entry) GetVersion() int64 {
 
 type ModifyAction struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         *string                `protobuf:"bytes,9,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Description   *string                `protobuf:"bytes,10,opt,name=description,proto3,oneof" json:"description,omitempty"`
-	Participants  *ParticipantList       `protobuf:"bytes,11,opt,name=participants,proto3" json:"participants,omitempty"` // Replace the list when present.
-	Priority      *int32                 `protobuf:"varint,12,opt,name=priority,proto3,oneof" json:"priority,omitempty"`
-	Completed     *bool                  `protobuf:"varint,13,opt,name=completed,proto3,oneof" json:"completed,omitempty"`
+	Title         *string                `protobuf:"bytes,1,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Description   *string                `protobuf:"bytes,2,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	Participants  *ParticipantList       `protobuf:"bytes,3,opt,name=participants,proto3" json:"participants,omitempty"` // Replace the list when present.
+	Priority      *int32                 `protobuf:"varint,4,opt,name=priority,proto3,oneof" json:"priority,omitempty"`
+	Completed     *bool                  `protobuf:"varint,5,opt,name=completed,proto3,oneof" json:"completed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -358,88 +358,6 @@ func (x *AppendAction) GetParticipants() []string {
 	return nil
 }
 
-type EntryMutables struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Action:
-	//
-	//	*EntryMutables_ModifyFields
-	//	*EntryMutables_AppendParticipants
-	Action        isEntryMutables_Action `protobuf_oneof:"action"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EntryMutables) Reset() {
-	*x = EntryMutables{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EntryMutables) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EntryMutables) ProtoMessage() {}
-
-func (x *EntryMutables) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EntryMutables.ProtoReflect.Descriptor instead.
-func (*EntryMutables) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *EntryMutables) GetAction() isEntryMutables_Action {
-	if x != nil {
-		return x.Action
-	}
-	return nil
-}
-
-func (x *EntryMutables) GetModifyFields() *ModifyAction {
-	if x != nil {
-		if x, ok := x.Action.(*EntryMutables_ModifyFields); ok {
-			return x.ModifyFields
-		}
-	}
-	return nil
-}
-
-func (x *EntryMutables) GetAppendParticipants() *AppendAction {
-	if x != nil {
-		if x, ok := x.Action.(*EntryMutables_AppendParticipants); ok {
-			return x.AppendParticipants
-		}
-	}
-	return nil
-}
-
-type isEntryMutables_Action interface {
-	isEntryMutables_Action()
-}
-
-type EntryMutables_ModifyFields struct {
-	ModifyFields *ModifyAction `protobuf:"bytes,1,opt,name=modifyFields,proto3,oneof"`
-}
-
-type EntryMutables_AppendParticipants struct {
-	AppendParticipants *AppendAction `protobuf:"bytes,2,opt,name=appendParticipants,proto3,oneof"`
-}
-
-func (*EntryMutables_ModifyFields) isEntryMutables_Action() {}
-
-func (*EntryMutables_AppendParticipants) isEntryMutables_Action() {}
-
 // ---- Read --------------------------------------------------------------
 type ReadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -462,7 +380,7 @@ type ReadRequest struct {
 
 func (x *ReadRequest) Reset() {
 	*x = ReadRequest{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[5]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -474,7 +392,7 @@ func (x *ReadRequest) String() string {
 func (*ReadRequest) ProtoMessage() {}
 
 func (x *ReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[5]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -487,7 +405,7 @@ func (x *ReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadRequest.ProtoReflect.Descriptor instead.
 func (*ReadRequest) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{5}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ReadRequest) GetSelect() isReadRequest_Select {
@@ -636,7 +554,7 @@ type ParticipantList struct {
 
 func (x *ParticipantList) Reset() {
 	*x = ParticipantList{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[6]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +566,7 @@ func (x *ParticipantList) String() string {
 func (*ParticipantList) ProtoMessage() {}
 
 func (x *ParticipantList) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[6]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +579,7 @@ func (x *ParticipantList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParticipantList.ProtoReflect.Descriptor instead.
 func (*ParticipantList) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{6}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ParticipantList) GetParticipants() []string {
@@ -680,7 +598,7 @@ type PriorityList struct {
 
 func (x *PriorityList) Reset() {
 	*x = PriorityList{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[7]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +610,7 @@ func (x *PriorityList) String() string {
 func (*PriorityList) ProtoMessage() {}
 
 func (x *PriorityList) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[7]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +623,7 @@ func (x *PriorityList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PriorityList.ProtoReflect.Descriptor instead.
 func (*PriorityList) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{7}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PriorityList) GetPriorities() []int32 {
@@ -724,7 +642,7 @@ type TaskList struct {
 
 func (x *TaskList) Reset() {
 	*x = TaskList{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[8]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -736,7 +654,7 @@ func (x *TaskList) String() string {
 func (*TaskList) ProtoMessage() {}
 
 func (x *TaskList) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[8]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -749,7 +667,7 @@ func (x *TaskList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskList.ProtoReflect.Descriptor instead.
 func (*TaskList) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{8}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TaskList) GetTaskIds() []string {
@@ -769,7 +687,7 @@ type TaskRange struct {
 
 func (x *TaskRange) Reset() {
 	*x = TaskRange{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[9]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -781,7 +699,7 @@ func (x *TaskRange) String() string {
 func (*TaskRange) ProtoMessage() {}
 
 func (x *TaskRange) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[9]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -794,7 +712,7 @@ func (x *TaskRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskRange.ProtoReflect.Descriptor instead.
 func (*TaskRange) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{9}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TaskRange) GetFrom() string {
@@ -821,7 +739,7 @@ type SortOrder struct {
 
 func (x *SortOrder) Reset() {
 	*x = SortOrder{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[10]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +751,7 @@ func (x *SortOrder) String() string {
 func (*SortOrder) ProtoMessage() {}
 
 func (x *SortOrder) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[10]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +764,7 @@ func (x *SortOrder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SortOrder.ProtoReflect.Descriptor instead.
 func (*SortOrder) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{10}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SortOrder) GetField() SortOrder_Field {
@@ -873,7 +791,7 @@ type ReadResponse struct {
 
 func (x *ReadResponse) Reset() {
 	*x = ReadResponse{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[11]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -885,7 +803,7 @@ func (x *ReadResponse) String() string {
 func (*ReadResponse) ProtoMessage() {}
 
 func (x *ReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[11]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -898,7 +816,7 @@ func (x *ReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadResponse.ProtoReflect.Descriptor instead.
 func (*ReadResponse) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{11}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ReadResponse) GetEntry() *Entry {
@@ -917,14 +835,14 @@ func (x *ReadResponse) GetFin() bool {
 
 type WriteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*WriteItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Ops           []*Op                  `protobuf:"bytes,1,rep,name=ops,proto3" json:"ops,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WriteRequest) Reset() {
 	*x = WriteRequest{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[12]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -936,7 +854,7 @@ func (x *WriteRequest) String() string {
 func (*WriteRequest) ProtoMessage() {}
 
 func (x *WriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[12]
+	mi := &file_stdl_v1_stdl_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,45 +867,177 @@ func (x *WriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteRequest.ProtoReflect.Descriptor instead.
 func (*WriteRequest) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{12}
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *WriteRequest) GetItems() []*WriteItem {
+func (x *WriteRequest) GetOps() []*Op {
 	if x != nil {
-		return x.Items
+		return x.Ops
 	}
 	return nil
 }
 
-type WriteItem struct {
+type Op struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	TaskId string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	// Types that are valid to be assigned to Op:
+	// Types that are valid to be assigned to Action:
 	//
-	//	*WriteItem_EntryBody
-	//	*WriteItem_EntryMutable
-	//	*WriteItem_Delete
-	Op            isWriteItem_Op `protobuf_oneof:"op"`
-	IfVersion     *int64         `protobuf:"varint,5,opt,name=if_version,json=ifVersion,proto3,oneof" json:"if_version,omitempty"` // 0 requires absence; positive requires that version.
-	IfExists      bool           `protobuf:"varint,6,opt,name=if_exists,json=ifExists,proto3" json:"if_exists,omitempty"`          // Mutually exclusive with a present if_version.
+	//	*Op_Set
+	//	*Op_ModifyFields
+	//	*Op_AppendParticipants
+	//	*Op_Delete
+	Action        isOp_Action `protobuf_oneof:"action"`
+	IfVersion     *int64      `protobuf:"varint,6,opt,name=if_version,json=ifVersion,proto3,oneof" json:"if_version,omitempty"` // 0 requires absence; positive requires that version.
+	IfExists      bool        `protobuf:"varint,7,opt,name=if_exists,json=ifExists,proto3" json:"if_exists,omitempty"`          // Mutually exclusive with a present if_version.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *WriteItem) Reset() {
-	*x = WriteItem{}
+func (x *Op) Reset() {
+	*x = Op{}
+	mi := &file_stdl_v1_stdl_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Op) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Op) ProtoMessage() {}
+
+func (x *Op) ProtoReflect() protoreflect.Message {
+	mi := &file_stdl_v1_stdl_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Op.ProtoReflect.Descriptor instead.
+func (*Op) Descriptor() ([]byte, []int) {
+	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Op) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *Op) GetAction() isOp_Action {
+	if x != nil {
+		return x.Action
+	}
+	return nil
+}
+
+func (x *Op) GetSet() *SetBody {
+	if x != nil {
+		if x, ok := x.Action.(*Op_Set); ok {
+			return x.Set
+		}
+	}
+	return nil
+}
+
+func (x *Op) GetModifyFields() *ModifyAction {
+	if x != nil {
+		if x, ok := x.Action.(*Op_ModifyFields); ok {
+			return x.ModifyFields
+		}
+	}
+	return nil
+}
+
+func (x *Op) GetAppendParticipants() *AppendAction {
+	if x != nil {
+		if x, ok := x.Action.(*Op_AppendParticipants); ok {
+			return x.AppendParticipants
+		}
+	}
+	return nil
+}
+
+func (x *Op) GetDelete() bool {
+	if x != nil {
+		if x, ok := x.Action.(*Op_Delete); ok {
+			return x.Delete
+		}
+	}
+	return false
+}
+
+func (x *Op) GetIfVersion() int64 {
+	if x != nil && x.IfVersion != nil {
+		return *x.IfVersion
+	}
+	return 0
+}
+
+func (x *Op) GetIfExists() bool {
+	if x != nil {
+		return x.IfExists
+	}
+	return false
+}
+
+type isOp_Action interface {
+	isOp_Action()
+}
+
+type Op_Set struct {
+	Set *SetBody `protobuf:"bytes,2,opt,name=set,proto3,oneof"`
+}
+
+type Op_ModifyFields struct {
+	ModifyFields *ModifyAction `protobuf:"bytes,3,opt,name=modify_fields,json=modifyFields,proto3,oneof"`
+}
+
+type Op_AppendParticipants struct {
+	AppendParticipants *AppendAction `protobuf:"bytes,4,opt,name=append_participants,json=appendParticipants,proto3,oneof"`
+}
+
+type Op_Delete struct {
+	Delete bool `protobuf:"varint,5,opt,name=delete,proto3,oneof"`
+}
+
+func (*Op_Set) isOp_Action() {}
+
+func (*Op_ModifyFields) isOp_Action() {}
+
+func (*Op_AppendParticipants) isOp_Action() {}
+
+func (*Op_Delete) isOp_Action() {}
+
+type OpResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *Entry                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	Created       bool                   `protobuf:"varint,2,opt,name=created,proto3" json:"created,omitempty"`
+	Deleted       bool                   `protobuf:"varint,3,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpResult) Reset() {
+	*x = OpResult{}
 	mi := &file_stdl_v1_stdl_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *WriteItem) String() string {
+func (x *OpResult) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*WriteItem) ProtoMessage() {}
+func (*OpResult) ProtoMessage() {}
 
-func (x *WriteItem) ProtoReflect() protoreflect.Message {
+func (x *OpResult) ProtoReflect() protoreflect.Message {
 	mi := &file_stdl_v1_stdl_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -999,91 +1049,35 @@ func (x *WriteItem) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use WriteItem.ProtoReflect.Descriptor instead.
-func (*WriteItem) Descriptor() ([]byte, []int) {
+// Deprecated: Use OpResult.ProtoReflect.Descriptor instead.
+func (*OpResult) Descriptor() ([]byte, []int) {
 	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *WriteItem) GetTaskId() string {
+func (x *OpResult) GetEntry() *Entry {
 	if x != nil {
-		return x.TaskId
-	}
-	return ""
-}
-
-func (x *WriteItem) GetOp() isWriteItem_Op {
-	if x != nil {
-		return x.Op
+		return x.Entry
 	}
 	return nil
 }
 
-func (x *WriteItem) GetEntryBody() *SetBody {
+func (x *OpResult) GetCreated() bool {
 	if x != nil {
-		if x, ok := x.Op.(*WriteItem_EntryBody); ok {
-			return x.EntryBody
-		}
-	}
-	return nil
-}
-
-func (x *WriteItem) GetEntryMutable() *EntryMutables {
-	if x != nil {
-		if x, ok := x.Op.(*WriteItem_EntryMutable); ok {
-			return x.EntryMutable
-		}
-	}
-	return nil
-}
-
-func (x *WriteItem) GetDelete() bool {
-	if x != nil {
-		if x, ok := x.Op.(*WriteItem_Delete); ok {
-			return x.Delete
-		}
+		return x.Created
 	}
 	return false
 }
 
-func (x *WriteItem) GetIfVersion() int64 {
-	if x != nil && x.IfVersion != nil {
-		return *x.IfVersion
-	}
-	return 0
-}
-
-func (x *WriteItem) GetIfExists() bool {
+func (x *OpResult) GetDeleted() bool {
 	if x != nil {
-		return x.IfExists
+		return x.Deleted
 	}
 	return false
 }
-
-type isWriteItem_Op interface {
-	isWriteItem_Op()
-}
-
-type WriteItem_EntryBody struct {
-	EntryBody *SetBody `protobuf:"bytes,2,opt,name=entryBody,proto3,oneof"`
-}
-
-type WriteItem_EntryMutable struct {
-	EntryMutable *EntryMutables `protobuf:"bytes,3,opt,name=entryMutable,proto3,oneof"`
-}
-
-type WriteItem_Delete struct {
-	Delete bool `protobuf:"varint,4,opt,name=delete,proto3,oneof"`
-}
-
-func (*WriteItem_EntryBody) isWriteItem_Op() {}
-
-func (*WriteItem_EntryMutable) isWriteItem_Op() {}
-
-func (*WriteItem_Delete) isWriteItem_Op() {}
 
 type WriteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Results       []*WriteItemResult     `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	Results       []*OpResult            `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1118,111 +1112,46 @@ func (*WriteResponse) Descriptor() ([]byte, []int) {
 	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{14}
 }
 
-func (x *WriteResponse) GetResults() []*WriteItemResult {
+func (x *WriteResponse) GetResults() []*OpResult {
 	if x != nil {
 		return x.Results
 	}
 	return nil
 }
 
-type WriteItemResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entry         *Entry                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
-	Created       bool                   `protobuf:"varint,2,opt,name=created,proto3" json:"created,omitempty"`
-	Deleted       bool                   `protobuf:"varint,3,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *WriteItemResult) Reset() {
-	*x = WriteItemResult{}
-	mi := &file_stdl_v1_stdl_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WriteItemResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WriteItemResult) ProtoMessage() {}
-
-func (x *WriteItemResult) ProtoReflect() protoreflect.Message {
-	mi := &file_stdl_v1_stdl_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WriteItemResult.ProtoReflect.Descriptor instead.
-func (*WriteItemResult) Descriptor() ([]byte, []int) {
-	return file_stdl_v1_stdl_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *WriteItemResult) GetEntry() *Entry {
-	if x != nil {
-		return x.Entry
-	}
-	return nil
-}
-
-func (x *WriteItemResult) GetCreated() bool {
-	if x != nil {
-		return x.Created
-	}
-	return false
-}
-
-func (x *WriteItemResult) GetDeleted() bool {
-	if x != nil {
-		return x.Deleted
-	}
-	return false
-}
-
 var File_stdl_v1_stdl_proto protoreflect.FileDescriptor
 
 const file_stdl_v1_stdl_proto_rawDesc = "" +
 	"\n" +
-	"\x12stdl/v1/stdl.proto\x12\astdl.v1\"\xc0\x01\n" +
+	"\x12stdl/v1/stdl.proto\x12\astdl.v1\"\xb1\x01\n" +
 	"\aSetBody\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\"\n" +
 	"\fparticipants\x18\x03 \x03(\tR\fparticipants\x12\x1f\n" +
 	"\bpriority\x18\x04 \x01(\x05H\x00R\bpriority\x88\x01\x01\x12\x1c\n" +
 	"\tcompleted\x18\x05 \x01(\bR\tcompletedB\v\n" +
-	"\t_priorityJ\x04\b\x06\x10\aR\aversion\"\xe1\x01\n" +
+	"\t_priority\"\xd0\x01\n" +
 	"\x05Entry\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
-	"\x05title\x18\x03 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\x12\"\n" +
-	"\fparticipants\x18\x05 \x03(\tR\fparticipants\x12\x1a\n" +
-	"\bpriority\x18\x06 \x01(\x05R\bpriority\x12\x1c\n" +
-	"\tcompleted\x18\a \x01(\bR\tcompleted\x12\x18\n" +
-	"\aversion\x18\b \x01(\x03R\aversionJ\x04\b\x02\x10\x03R\tentryBody\"\xb0\x03\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\"\n" +
+	"\fparticipants\x18\x04 \x03(\tR\fparticipants\x12\x1a\n" +
+	"\bpriority\x18\x05 \x01(\x05R\bpriority\x12\x1c\n" +
+	"\tcompleted\x18\x06 \x01(\bR\tcompleted\x12\x18\n" +
+	"\aversion\x18\a \x01(\x03R\aversion\"\x87\x02\n" +
 	"\fModifyAction\x12\x19\n" +
-	"\x05title\x18\t \x01(\tH\x00R\x05title\x88\x01\x01\x12%\n" +
-	"\vdescription\x18\n" +
-	" \x01(\tH\x01R\vdescription\x88\x01\x01\x12<\n" +
-	"\fparticipants\x18\v \x01(\v2\x18.stdl.v1.ParticipantListR\fparticipants\x12\x1f\n" +
-	"\bpriority\x18\f \x01(\x05H\x02R\bpriority\x88\x01\x01\x12!\n" +
-	"\tcompleted\x18\r \x01(\bH\x03R\tcompleted\x88\x01\x01B\b\n" +
+	"\x05title\x18\x01 \x01(\tH\x00R\x05title\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x02 \x01(\tH\x01R\vdescription\x88\x01\x01\x12<\n" +
+	"\fparticipants\x18\x03 \x01(\v2\x18.stdl.v1.ParticipantListR\fparticipants\x12\x1f\n" +
+	"\bpriority\x18\x04 \x01(\x05H\x02R\bpriority\x88\x01\x01\x12!\n" +
+	"\tcompleted\x18\x05 \x01(\bH\x03R\tcompleted\x88\x01\x01B\b\n" +
 	"\x06_titleB\x0e\n" +
 	"\f_descriptionB\v\n" +
 	"\t_priorityB\f\n" +
 	"\n" +
-	"_completedJ\x04\b\x01\x10\tJ\x04\b\x0e\x10\x0fR\vnameMutableR\x12descriptionMutableR\x13participantsMutableR\x0fpriorityMutableR\x10completedMutableR\x0eversionMutableR\x12appendParticipantsR\tentryBodyR\x13append_participants\"2\n" +
+	"_completed\"2\n" +
 	"\fAppendAction\x12\"\n" +
-	"\fparticipants\x18\x01 \x03(\tR\fparticipants\"\xb7\x01\n" +
-	"\rEntryMutables\x12;\n" +
-	"\fmodifyFields\x18\x01 \x01(\v2\x15.stdl.v1.ModifyActionH\x00R\fmodifyFields\x12G\n" +
-	"\x12appendParticipants\x18\x02 \x01(\v2\x15.stdl.v1.AppendActionH\x00R\x12appendParticipantsB\b\n" +
-	"\x06actionJ\x04\b\x03\x10\x04R\x10incrementVersion\"\x9e\x03\n" +
+	"\fparticipants\x18\x01 \x03(\tR\fparticipants\"\x9e\x03\n" +
 	"\vReadRequest\x12\x19\n" +
 	"\atask_id\x18\x01 \x01(\tH\x00R\x06taskId\x12.\n" +
 	"\btask_ids\x18\x02 \x01(\v2\x11.stdl.v1.TaskListH\x00R\ataskIds\x12\x18\n" +
@@ -1261,25 +1190,26 @@ const file_stdl_v1_stdl_proto_rawDesc = "" +
 	"\x0eFIELD_PRIORITY\x10\x02\"F\n" +
 	"\fReadResponse\x12$\n" +
 	"\x05entry\x18\x01 \x01(\v2\x0e.stdl.v1.EntryR\x05entry\x12\x10\n" +
-	"\x03fin\x18\x02 \x01(\bR\x03fin\"8\n" +
-	"\fWriteRequest\x12(\n" +
-	"\x05items\x18\x01 \x03(\v2\x12.stdl.v1.WriteItemR\x05items\"\x84\x02\n" +
-	"\tWriteItem\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\x120\n" +
-	"\tentryBody\x18\x02 \x01(\v2\x10.stdl.v1.SetBodyH\x00R\tentryBody\x12<\n" +
-	"\fentryMutable\x18\x03 \x01(\v2\x16.stdl.v1.EntryMutablesH\x00R\fentryMutable\x12\x18\n" +
-	"\x06delete\x18\x04 \x01(\bH\x00R\x06delete\x12\"\n" +
+	"\x03fin\x18\x02 \x01(\bR\x03fin\"-\n" +
+	"\fWriteRequest\x12\x1d\n" +
+	"\x03ops\x18\x01 \x03(\v2\v.stdl.v1.OpR\x03ops\"\xbf\x02\n" +
+	"\x02Op\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
+	"\x03set\x18\x02 \x01(\v2\x10.stdl.v1.SetBodyH\x00R\x03set\x12<\n" +
+	"\rmodify_fields\x18\x03 \x01(\v2\x15.stdl.v1.ModifyActionH\x00R\fmodifyFields\x12H\n" +
+	"\x13append_participants\x18\x04 \x01(\v2\x15.stdl.v1.AppendActionH\x00R\x12appendParticipants\x12\x18\n" +
+	"\x06delete\x18\x05 \x01(\bH\x00R\x06delete\x12\"\n" +
 	"\n" +
-	"if_version\x18\x05 \x01(\x03H\x01R\tifVersion\x88\x01\x01\x12\x1b\n" +
-	"\tif_exists\x18\x06 \x01(\bR\bifExistsB\x04\n" +
-	"\x02opB\r\n" +
-	"\v_if_version\"C\n" +
-	"\rWriteResponse\x122\n" +
-	"\aresults\x18\x01 \x03(\v2\x18.stdl.v1.WriteItemResultR\aresults\"k\n" +
-	"\x0fWriteItemResult\x12$\n" +
+	"if_version\x18\x06 \x01(\x03H\x01R\tifVersion\x88\x01\x01\x12\x1b\n" +
+	"\tif_exists\x18\a \x01(\bR\bifExistsB\b\n" +
+	"\x06actionB\r\n" +
+	"\v_if_version\"d\n" +
+	"\bOpResult\x12$\n" +
 	"\x05entry\x18\x01 \x01(\v2\x0e.stdl.v1.EntryR\x05entry\x12\x18\n" +
 	"\acreated\x18\x02 \x01(\bR\acreated\x12\x18\n" +
-	"\adeleted\x18\x03 \x01(\bR\adeleted2x\n" +
+	"\adeleted\x18\x03 \x01(\bR\adeleted\"<\n" +
+	"\rWriteResponse\x12+\n" +
+	"\aresults\x18\x01 \x03(\v2\x11.stdl.v1.OpResultR\aresults2x\n" +
 	"\aSTDList\x125\n" +
 	"\x04Read\x12\x14.stdl.v1.ReadRequest\x1a\x15.stdl.v1.ReadResponse0\x01\x126\n" +
 	"\x05Write\x12\x15.stdl.v1.WriteRequest\x1a\x16.stdl.v1.WriteResponseB:Z8github.com/mikerubins/DS_Project/stdl/gen/stdl/v1;stdlv1b\x06proto3"
@@ -1297,51 +1227,49 @@ func file_stdl_v1_stdl_proto_rawDescGZIP() []byte {
 }
 
 var file_stdl_v1_stdl_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_stdl_v1_stdl_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_stdl_v1_stdl_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_stdl_v1_stdl_proto_goTypes = []any{
 	(SortOrder_Field)(0),    // 0: stdl.v1.SortOrder.Field
 	(*SetBody)(nil),         // 1: stdl.v1.SetBody
 	(*Entry)(nil),           // 2: stdl.v1.Entry
 	(*ModifyAction)(nil),    // 3: stdl.v1.ModifyAction
 	(*AppendAction)(nil),    // 4: stdl.v1.AppendAction
-	(*EntryMutables)(nil),   // 5: stdl.v1.EntryMutables
-	(*ReadRequest)(nil),     // 6: stdl.v1.ReadRequest
-	(*ParticipantList)(nil), // 7: stdl.v1.ParticipantList
-	(*PriorityList)(nil),    // 8: stdl.v1.PriorityList
-	(*TaskList)(nil),        // 9: stdl.v1.TaskList
-	(*TaskRange)(nil),       // 10: stdl.v1.TaskRange
-	(*SortOrder)(nil),       // 11: stdl.v1.SortOrder
-	(*ReadResponse)(nil),    // 12: stdl.v1.ReadResponse
-	(*WriteRequest)(nil),    // 13: stdl.v1.WriteRequest
-	(*WriteItem)(nil),       // 14: stdl.v1.WriteItem
+	(*ReadRequest)(nil),     // 5: stdl.v1.ReadRequest
+	(*ParticipantList)(nil), // 6: stdl.v1.ParticipantList
+	(*PriorityList)(nil),    // 7: stdl.v1.PriorityList
+	(*TaskList)(nil),        // 8: stdl.v1.TaskList
+	(*TaskRange)(nil),       // 9: stdl.v1.TaskRange
+	(*SortOrder)(nil),       // 10: stdl.v1.SortOrder
+	(*ReadResponse)(nil),    // 11: stdl.v1.ReadResponse
+	(*WriteRequest)(nil),    // 12: stdl.v1.WriteRequest
+	(*Op)(nil),              // 13: stdl.v1.Op
+	(*OpResult)(nil),        // 14: stdl.v1.OpResult
 	(*WriteResponse)(nil),   // 15: stdl.v1.WriteResponse
-	(*WriteItemResult)(nil), // 16: stdl.v1.WriteItemResult
 }
 var file_stdl_v1_stdl_proto_depIdxs = []int32{
-	7,  // 0: stdl.v1.ModifyAction.participants:type_name -> stdl.v1.ParticipantList
-	3,  // 1: stdl.v1.EntryMutables.modifyFields:type_name -> stdl.v1.ModifyAction
-	4,  // 2: stdl.v1.EntryMutables.appendParticipants:type_name -> stdl.v1.AppendAction
-	9,  // 3: stdl.v1.ReadRequest.task_ids:type_name -> stdl.v1.TaskList
-	10, // 4: stdl.v1.ReadRequest.range:type_name -> stdl.v1.TaskRange
-	7,  // 5: stdl.v1.ReadRequest.participants:type_name -> stdl.v1.ParticipantList
-	8,  // 6: stdl.v1.ReadRequest.priorities:type_name -> stdl.v1.PriorityList
-	11, // 7: stdl.v1.ReadRequest.sort:type_name -> stdl.v1.SortOrder
-	0,  // 8: stdl.v1.SortOrder.field:type_name -> stdl.v1.SortOrder.Field
-	2,  // 9: stdl.v1.ReadResponse.entry:type_name -> stdl.v1.Entry
-	14, // 10: stdl.v1.WriteRequest.items:type_name -> stdl.v1.WriteItem
-	1,  // 11: stdl.v1.WriteItem.entryBody:type_name -> stdl.v1.SetBody
-	5,  // 12: stdl.v1.WriteItem.entryMutable:type_name -> stdl.v1.EntryMutables
-	16, // 13: stdl.v1.WriteResponse.results:type_name -> stdl.v1.WriteItemResult
-	2,  // 14: stdl.v1.WriteItemResult.entry:type_name -> stdl.v1.Entry
-	6,  // 15: stdl.v1.STDList.Read:input_type -> stdl.v1.ReadRequest
-	13, // 16: stdl.v1.STDList.Write:input_type -> stdl.v1.WriteRequest
-	12, // 17: stdl.v1.STDList.Read:output_type -> stdl.v1.ReadResponse
-	15, // 18: stdl.v1.STDList.Write:output_type -> stdl.v1.WriteResponse
-	17, // [17:19] is the sub-list for method output_type
-	15, // [15:17] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	6,  // 0: stdl.v1.ModifyAction.participants:type_name -> stdl.v1.ParticipantList
+	8,  // 1: stdl.v1.ReadRequest.task_ids:type_name -> stdl.v1.TaskList
+	9,  // 2: stdl.v1.ReadRequest.range:type_name -> stdl.v1.TaskRange
+	6,  // 3: stdl.v1.ReadRequest.participants:type_name -> stdl.v1.ParticipantList
+	7,  // 4: stdl.v1.ReadRequest.priorities:type_name -> stdl.v1.PriorityList
+	10, // 5: stdl.v1.ReadRequest.sort:type_name -> stdl.v1.SortOrder
+	0,  // 6: stdl.v1.SortOrder.field:type_name -> stdl.v1.SortOrder.Field
+	2,  // 7: stdl.v1.ReadResponse.entry:type_name -> stdl.v1.Entry
+	13, // 8: stdl.v1.WriteRequest.ops:type_name -> stdl.v1.Op
+	1,  // 9: stdl.v1.Op.set:type_name -> stdl.v1.SetBody
+	3,  // 10: stdl.v1.Op.modify_fields:type_name -> stdl.v1.ModifyAction
+	4,  // 11: stdl.v1.Op.append_participants:type_name -> stdl.v1.AppendAction
+	2,  // 12: stdl.v1.OpResult.entry:type_name -> stdl.v1.Entry
+	14, // 13: stdl.v1.WriteResponse.results:type_name -> stdl.v1.OpResult
+	5,  // 14: stdl.v1.STDList.Read:input_type -> stdl.v1.ReadRequest
+	12, // 15: stdl.v1.STDList.Write:input_type -> stdl.v1.WriteRequest
+	11, // 16: stdl.v1.STDList.Read:output_type -> stdl.v1.ReadResponse
+	15, // 17: stdl.v1.STDList.Write:output_type -> stdl.v1.WriteResponse
+	16, // [16:18] is the sub-list for method output_type
+	14, // [14:16] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_stdl_v1_stdl_proto_init() }
@@ -1352,10 +1280,6 @@ func file_stdl_v1_stdl_proto_init() {
 	file_stdl_v1_stdl_proto_msgTypes[0].OneofWrappers = []any{}
 	file_stdl_v1_stdl_proto_msgTypes[2].OneofWrappers = []any{}
 	file_stdl_v1_stdl_proto_msgTypes[4].OneofWrappers = []any{
-		(*EntryMutables_ModifyFields)(nil),
-		(*EntryMutables_AppendParticipants)(nil),
-	}
-	file_stdl_v1_stdl_proto_msgTypes[5].OneofWrappers = []any{
 		(*ReadRequest_TaskId)(nil),
 		(*ReadRequest_TaskIds)(nil),
 		(*ReadRequest_Prefix)(nil),
@@ -1364,10 +1288,11 @@ func file_stdl_v1_stdl_proto_init() {
 		(*ReadRequest_Priorities)(nil),
 		(*ReadRequest_Completed)(nil),
 	}
-	file_stdl_v1_stdl_proto_msgTypes[13].OneofWrappers = []any{
-		(*WriteItem_EntryBody)(nil),
-		(*WriteItem_EntryMutable)(nil),
-		(*WriteItem_Delete)(nil),
+	file_stdl_v1_stdl_proto_msgTypes[12].OneofWrappers = []any{
+		(*Op_Set)(nil),
+		(*Op_ModifyFields)(nil),
+		(*Op_AppendParticipants)(nil),
+		(*Op_Delete)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1375,7 +1300,7 @@ func file_stdl_v1_stdl_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_stdl_v1_stdl_proto_rawDesc), len(file_stdl_v1_stdl_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

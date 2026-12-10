@@ -18,14 +18,14 @@ func validateAppend(names []string) error {
 
 // Validate checks the selected action. The resulting size of an append also
 // depends on the current task and is checked when applying the mutation.
-func Validate(m *pb.EntryMutables) error {
-	switch a := m.GetAction().(type) {
-	case *pb.EntryMutables_AppendParticipants:
+func Validate(op *pb.Op) error {
+	switch a := op.GetAction().(type) {
+	case *pb.Op_AppendParticipants:
 		if a.AppendParticipants == nil {
 			return errors.New("appendParticipants action is required")
 		}
 		return validateAppend(a.AppendParticipants.Participants)
-	case *pb.EntryMutables_ModifyFields:
+	case *pb.Op_ModifyFields:
 		p := a.ModifyFields
 		if p == nil || (p.Title == nil && p.Description == nil && p.Participants == nil && p.Priority == nil && p.Completed == nil) {
 			return errors.New("modifyFields requires at least one change")

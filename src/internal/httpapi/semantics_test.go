@@ -72,8 +72,8 @@ func TestDirectSetAndPatchSemantics(t *testing.T) {
 		{"beta", nil, 5, codes.OK}, {"new", proto.Int32(1), 1, codes.OK}, {"new", proto.Int32(5), 5, codes.OK},
 		{"new", proto.Int32(0), 0, codes.InvalidArgument}, {"new", proto.Int32(6), 0, codes.InvalidArgument}, {"", nil, 0, codes.InvalidArgument},
 	} {
-		item := &pb.WriteItem{TaskId: tc.id, Op: &pb.WriteItem_EntryBody{EntryBody: &pb.SetBody{Priority: tc.priority}}}
-		out, err := c.Write(t.Context(), &pb.WriteRequest{Items: []*pb.WriteItem{item}})
+		item := &pb.Op{TaskId: tc.id, Action: &pb.Op_Set{Set: &pb.SetBody{Priority: tc.priority}}}
+		out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{item}})
 		if status.Code(err) != tc.code {
 			t.Fatalf("%v: %v", item, err)
 		}
@@ -84,7 +84,7 @@ func TestDirectSetAndPatchSemantics(t *testing.T) {
 			}
 		}
 	}
-	patch := &pb.WriteItem_EntryMutable{EntryMutable: &pb.EntryMutables{Action: &pb.EntryMutables_ModifyFields{ModifyFields: &pb.ModifyAction{Participants: &pb.ParticipantList{}}}}}
+	patch := &pb.Op_ModifyFields{ModifyFields: &pb.ModifyAction{Participants: &pb.ParticipantList{}}}
 	for _, tc := range []struct {
 		id   string
 		v    *int64
@@ -92,7 +92,7 @@ func TestDirectSetAndPatchSemantics(t *testing.T) {
 	}{
 		{"beta", nil, codes.OK}, {"missing", nil, codes.OK}, {"missing", proto.Int64(0), codes.OK}, {"missing", proto.Int64(1), codes.FailedPrecondition},
 	} {
-		out, err := c.Write(t.Context(), &pb.WriteRequest{Items: []*pb.WriteItem{{TaskId: tc.id, IfVersion: tc.v, Op: patch}}})
+		out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{{TaskId: tc.id, IfVersion: tc.v, Action: patch}}})
 		if status.Code(err) != tc.code {
 			t.Fatal(err)
 		}

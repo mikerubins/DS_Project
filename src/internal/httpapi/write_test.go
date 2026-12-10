@@ -17,28 +17,33 @@ import (
 
 func TestMixedWrite(t *testing.T) {
 	service := newTestRPCClient(t, grpcsvc.New("test"))
-	items := []*pb.WriteItem{
-		{TaskId: "new", IfVersion: proto.Int64(0), Op: &pb.WriteItem_EntryBody{EntryBody: &pb.SetBody{Title: "New"}}},
-		{TaskId: "alpha", IfVersion: proto.Int64(1), Op: &pb.WriteItem_Delete{Delete: true}},
-		{TaskId: "beta", Op: &pb.WriteItem_EntryMutable{EntryMutable: &pb.EntryMutables{Action: &pb.EntryMutables_AppendParticipants{AppendParticipants: &pb.AppendAction{Participants: []string{"sam"}}}}}},
+	ops := []*pb.Op{
+		{TaskId: "new", IfVersion: proto.Int64(0), Action: &pb.Op_Set{Set: &pb.SetBody{Title: "New"}}},
+		{TaskId: "alpha", IfVersion: proto.Int64(1), Action: &pb.Op_Delete{Delete: true}},
+		{TaskId: "beta", Action: &pb.Op_AppendParticipants{AppendParticipants: &pb.AppendAction{Participants: []string{"sam"}}}},
+		{TaskId: "gamma", Action: &pb.Op_ModifyFields{ModifyFields: &pb.ModifyAction{Participants: &pb.ParticipantList{}}}},
 	}
-	out, err := service.Write(context.Background(), &pb.WriteRequest{Items: items})
+	out, err := service.Write(context.Background(), &pb.WriteRequest{Ops: ops})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Results) != 3 {
+	if len(out.Results) != len(ops) {
 		t.Fatalf("results: %v", out)
 	}
 	a, b, c := out.Results[0], out.Results[1], out.Results[2]
 	if a.GetEntry().GetTaskId() != "new" || !a.Created || b.Entry != nil || !b.Deleted || c.GetEntry().GetTaskId() != "beta" || c.Created {
 		t.Fatalf("results: %v", out)
 	}
-	items[2].IfVersion = proto.Int64(0)
-	if _, err = service.Write(context.Background(), &pb.WriteRequest{Items: items}); status.Code(err) != codes.FailedPrecondition {
+	last := out.Results[3]
+	if last.GetEntry().GetTaskId() != "gamma" || last.Created || last.Entry.Version != 2 || len(last.Entry.Participants) != 0 {
+		t.Fatalf("modify result: %v", last)
+	}
+	ops[2].IfVersion = proto.Int64(0)
+	if _, err = service.Write(context.Background(), &pb.WriteRequest{Ops: ops}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("explicit zero: %v", err)
 	}
-	items[1].Op = &pb.WriteItem_Delete{}
-	if _, err = service.Write(context.Background(), &pb.WriteRequest{Items: items[:2]}); status.Code(err) != codes.InvalidArgument {
+	ops[1].Action = &pb.Op_Delete{}
+	if _, err = service.Write(context.Background(), &pb.WriteRequest{Ops: ops[:2]}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("false delete: %v", err)
 	}
 }

@@ -131,18 +131,18 @@ func TestPatchPropertyPresence(t *testing.T) {
 func TestDirectPatchValidation(t *testing.T) {
 	c := newTestRPCClient(t, grpcsvc.New("test"))
 	names := func(v ...string) *pb.ParticipantList { return &pb.ParticipantList{Participants: v} }
-	modify := func(p *pb.ModifyAction) *pb.EntryMutables {
-		return &pb.EntryMutables{Action: &pb.EntryMutables_ModifyFields{ModifyFields: p}}
+	modify := func(p *pb.ModifyAction) *pb.Op {
+		return &pb.Op{TaskId: "beta", Action: &pb.Op_ModifyFields{ModifyFields: p}}
 	}
-	appendNames := func(v ...string) *pb.EntryMutables {
-		return &pb.EntryMutables{Action: &pb.EntryMutables_AppendParticipants{AppendParticipants: &pb.AppendAction{Participants: v}}}
+	appendNames := func(v ...string) *pb.Op {
+		return &pb.Op{TaskId: "beta", Action: &pb.Op_AppendParticipants{AppendParticipants: &pb.AppendAction{Participants: v}}}
 	}
 	for _, tc := range []struct {
 		name  string
-		patch *pb.EntryMutables
+		patch *pb.Op
 		code  codes.Code
 	}{
-		{"no selection", &pb.EntryMutables{}, codes.InvalidArgument},
+		{"no selection", &pb.Op{TaskId: "beta"}, codes.InvalidArgument},
 		{"empty modify", modify(&pb.ModifyAction{}), codes.InvalidArgument},
 		{"zero priority", modify(&pb.ModifyAction{Priority: proto.Int32(0)}), codes.InvalidArgument},
 		{"high priority", modify(&pb.ModifyAction{Priority: proto.Int32(6)}), codes.InvalidArgument},
@@ -152,7 +152,7 @@ func TestDirectPatchValidation(t *testing.T) {
 		{"two fields", modify(&pb.ModifyAction{Title: proto.String(""), Completed: proto.Bool(false)}), codes.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := c.Write(t.Context(), &pb.WriteRequest{Items: []*pb.WriteItem{{TaskId: "beta", Op: &pb.WriteItem_EntryMutable{EntryMutable: tc.patch}}}})
+			out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{tc.patch}})
 			if status.Code(err) != tc.code {
 				t.Fatalf("got %v, want %v", err, tc.code)
 			}
@@ -183,15 +183,15 @@ func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
 		{"task-id":"beta","ifVersion":1,"entryMutables":{"modifyFields":{"title":"","completed":false}}},
 		{"task-id":"beta","ifExists":true,"entryMutables":{"appendParticipants":{"participants":["sam"]}}}
 	]}`, nil, 200)
-	if len(client.batches) != 1 || len(client.batches[0].Items) != 2 {
+	if len(client.batches) != 1 || len(client.batches[0].Ops) != 2 {
 		t.Fatal(client.batches)
 	}
-	first, second := client.batches[0].Items[0], client.batches[0].Items[1]
-	edit := first.GetEntryMutable().GetModifyFields()
+	first, second := client.batches[0].Ops[0], client.batches[0].Ops[1]
+	edit := first.GetModifyFields()
 	if first.TaskId != "beta" || first.GetIfVersion() != 1 || edit == nil || edit.Title == nil || *edit.Title != "" || edit.Completed == nil || *edit.Completed || edit.Priority != nil || edit.Participants != nil {
 		t.Fatal(first)
 	}
-	if second.TaskId != "beta" || !second.IfExists || !slices.Equal(second.GetEntryMutable().GetAppendParticipants().GetParticipants(), []string{"sam"}) {
+	if second.TaskId != "beta" || !second.IfExists || !slices.Equal(second.GetAppendParticipants().GetParticipants(), []string{"sam"}) {
 		t.Fatal(second)
 	}
 }

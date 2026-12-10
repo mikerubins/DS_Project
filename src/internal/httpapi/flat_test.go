@@ -104,13 +104,10 @@ func TestReturnedEntryShapes(t *testing.T) {
 func TestFlatProtoRead(t *testing.T) {
 	c := newTestRPCClient(t, grpcsvc.New("test"))
 	descriptor := (&pb.Entry{}).ProtoReflect().Descriptor()
-	for i, name := range []string{"title", "description", "participants", "priority", "completed", "version"} {
-		if f := descriptor.Fields().ByNumber(protoreflect.FieldNumber(3 + i)); f == nil || string(f.Name()) != name {
+	for i, name := range []string{"task_id", "title", "description", "participants", "priority", "completed", "version"} {
+		if f := descriptor.Fields().ByNumber(protoreflect.FieldNumber(1 + i)); f == nil || string(f.Name()) != name {
 			t.Fatal(descriptor)
 		}
-	}
-	if !descriptor.ReservedRanges().Has(2) || !descriptor.ReservedNames().Has("entryBody") {
-		t.Fatal(descriptor)
 	}
 	for _, only := range []bool{true, false} {
 		stream, err := c.Read(t.Context(), &pb.ReadRequest{TasksOnly: only, Limit: 1})

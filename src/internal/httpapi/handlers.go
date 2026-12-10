@@ -136,15 +136,15 @@ func (h *Handlers) SetTasks(ctx context.Context, req rest.SetTasksRequestObject)
 		return nil, status.Error(codes.InvalidArgument, "at least one entry is required")
 	}
 
-	updates := make([]*stdlv1.WriteItem, 0, len(req.Body.Entries))
+	updates := make([]*stdlv1.Op, 0, len(req.Body.Entries))
 	for i, item := range req.Body.Entries {
 		if item.TaskId == "" {
 			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
 		body := setBodyToProto(item.EntryBody)
-		update := &stdlv1.WriteItem{
+		update := &stdlv1.Op{
 			TaskId: item.TaskId,
-			Op:     &stdlv1.WriteItem_EntryBody{EntryBody: body},
+			Action: &stdlv1.Op_Set{Set: body},
 		}
 		if err := applyBatchCondition(i, update, item.IfVersion, item.IfExists); err != nil {
 			return nil, err
@@ -158,8 +158,7 @@ func (h *Handlers) SetTasks(ctx context.Context, req rest.SetTasksRequestObject)
 	return rest.SetTasks200JSONResponse{Entries: writeEntries(out)}, nil
 }
 
-// ModifyTasks translates each task mutation into an EntryMutable WriteItem
-// and sends the complete batch through one atomic Write request.
+// ModifyTasks sends the ordered patch operations in one Write request.
 func (h *Handlers) ModifyTasks(ctx context.Context, req rest.ModifyTasksRequestObject) (rest.ModifyTasksResponseObject, error) {
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
@@ -168,18 +167,14 @@ func (h *Handlers) ModifyTasks(ctx context.Context, req rest.ModifyTasksRequestO
 		return nil, status.Error(codes.InvalidArgument, "at least one operation is required")
 	}
 
-	updates := make([]*stdlv1.WriteItem, 0, len(req.Body.Ops))
+	updates := make([]*stdlv1.Op, 0, len(req.Body.Ops))
 	for i, item := range req.Body.Ops {
 		if item.TaskId == "" {
 			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		mutables, err := entryMutablesToProto(item.EntryMutables)
+		update, err := patchOp(item.TaskId, item.EntryMutables)
 		if err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", item.TaskId, err)
-		}
-		update := &stdlv1.WriteItem{
-			TaskId: item.TaskId,
-			Op:     &stdlv1.WriteItem_EntryMutable{EntryMutable: mutables},
 		}
 		if err := applyBatchCondition(i, update, item.IfVersion, item.IfExists); err != nil {
 			return nil, err
@@ -198,7 +193,7 @@ func (h *Handlers) DeleteTasks(ctx context.Context, req rest.DeleteTasksRequestO
 	if len(req.Params.TaskId) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one task-id is required")
 	}
-	deletes := make([]*stdlv1.WriteItem, 0, len(req.Params.TaskId))
+	deletes := make([]*stdlv1.Op, 0, len(req.Params.TaskId))
 	seen := make(map[string]bool)
 	for _, taskID := range req.Params.TaskId {
 		if taskID == "" {
@@ -208,7 +203,7 @@ func (h *Handlers) DeleteTasks(ctx context.Context, req rest.DeleteTasksRequestO
 			continue
 		}
 		seen[taskID] = true
-		deletes = append(deletes, &stdlv1.WriteItem{TaskId: taskID, Op: &stdlv1.WriteItem_Delete{Delete: true}})
+		deletes = append(deletes, &stdlv1.Op{TaskId: taskID, Action: &stdlv1.Op_Delete{Delete: true}})
 	}
 	out, err := h.write(ctx, deletes)
 	if err != nil {
@@ -258,7 +253,7 @@ func (h *Handlers) readTask(ctx context.Context, taskID string) (*stdlv1.Entry, 
 }
 
 // SetTask converts the conditional headers and REST body into one create-or-replace
-// WriteItem. Created=true selects the 201 response; otherwise 200 is used.
+// operation. Created=true selects the 201 response; otherwise 200 is used.
 func (h *Handlers) SetTask(ctx context.Context, req rest.SetTaskRequestObject) (rest.SetTaskResponseObject, error) {
 	if req.TaskId == "" {
 		return nil, status.Error(codes.InvalidArgument, "task-id is required")
@@ -266,11 +261,11 @@ func (h *Handlers) SetTask(ctx context.Context, req rest.SetTaskRequestObject) (
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
 	}
-	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_EntryBody{EntryBody: setBodyToProto(*req.Body)}}
+	item := &stdlv1.Op{TaskId: req.TaskId, Action: &stdlv1.Op_Set{Set: setBodyToProto(*req.Body)}}
 	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
 		return nil, err
 	}
-	out, err := h.write(ctx, []*stdlv1.WriteItem{item})
+	out, err := h.write(ctx, []*stdlv1.Op{item})
 	if err != nil {
 		return nil, err
 	}
@@ -290,15 +285,14 @@ func (h *Handlers) ModifyTask(ctx context.Context, req rest.ModifyTaskRequestObj
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
 	}
-	mutables, err := entryMutablesToProto(*req.Body)
+	item, err := patchOp(req.TaskId, *req.Body)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_EntryMutable{EntryMutable: mutables}}
 	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
 		return nil, err
 	}
-	out, err := h.write(ctx, []*stdlv1.WriteItem{item})
+	out, err := h.write(ctx, []*stdlv1.Op{item})
 	if err != nil {
 		return nil, err
 	}
@@ -318,11 +312,11 @@ func (h *Handlers) DeleteTask(ctx context.Context, req rest.DeleteTaskRequestObj
 	if req.TaskId == "" {
 		return nil, status.Error(codes.InvalidArgument, "task-id is required")
 	}
-	item := &stdlv1.WriteItem{TaskId: req.TaskId, Op: &stdlv1.WriteItem_Delete{Delete: true}}
+	item := &stdlv1.Op{TaskId: req.TaskId, Action: &stdlv1.Op_Delete{Delete: true}}
 	if err := h.applyHeaders(ctx, item, req.Params.IfMatch, (*string)(req.Params.IfNoneMatch)); err != nil {
 		return nil, err
 	}
-	if _, err := h.write(ctx, []*stdlv1.WriteItem{item}); err != nil {
+	if _, err := h.write(ctx, []*stdlv1.Op{item}); err != nil {
 		return nil, err
 	}
 	return rest.DeleteTask204Response{}, nil
@@ -359,16 +353,16 @@ func recvEntries(stream stdlv1.STDList_ReadClient) ([]*stdlv1.Entry, error) {
 	}
 }
 
-func (h *Handlers) write(ctx context.Context, items []*stdlv1.WriteItem) (*stdlv1.WriteResponse, error) {
-	out, err := h.STDL.Write(ctx, &stdlv1.WriteRequest{Items: items})
+func (h *Handlers) write(ctx context.Context, ops []*stdlv1.Op) (*stdlv1.WriteResponse, error) {
+	out, err := h.STDL.Write(ctx, &stdlv1.WriteRequest{Ops: ops})
 	if err != nil {
 		return nil, err
 	}
-	if len(out.GetResults()) != len(items) {
+	if len(out.GetResults()) != len(ops) {
 		return nil, status.Error(codes.Internal, "wrong write result count")
 	}
 	for i, result := range out.Results {
-		if result == nil || (!items[i].GetDelete() && result.Entry == nil) {
+		if result == nil || (!ops[i].GetDelete() && result.Entry == nil) {
 			return nil, status.Error(codes.Internal, "invalid write result")
 		}
 	}
@@ -383,24 +377,24 @@ func writeEntries(out *stdlv1.WriteResponse) []rest.Entry {
 	return entries
 }
 
-func entryMutablesToProto(mutables rest.EntryMutables) (*stdlv1.EntryMutables, error) {
+func patchOp(taskID string, mutables rest.EntryMutables) (*stdlv1.Op, error) {
 	if (mutables.ModifyFields == nil) == (mutables.AppendParticipants == nil) {
 		return nil, errors.New("give exactly one of modifyFields or appendParticipants")
 	}
 
-	result := &stdlv1.EntryMutables{}
+	op := &stdlv1.Op{TaskId: taskID}
 	if m := mutables.ModifyFields; m != nil {
 		patch := &stdlv1.ModifyAction{Title: m.Title, Description: m.Description, Priority: m.Priority, Completed: m.Completed}
 		if m.Participants != nil {
 			patch.Participants = &stdlv1.ParticipantList{Participants: *m.Participants}
 		}
-		result.Action = &stdlv1.EntryMutables_ModifyFields{ModifyFields: patch}
+		op.Action = &stdlv1.Op_ModifyFields{ModifyFields: patch}
 	} else {
-		result.Action = &stdlv1.EntryMutables_AppendParticipants{
+		op.Action = &stdlv1.Op_AppendParticipants{
 			AppendParticipants: &stdlv1.AppendAction{Participants: mutables.AppendParticipants.Participants},
 		}
 	}
-	return result, mutation.Validate(result)
+	return op, mutation.Validate(op)
 }
 
 func toProtoSort(value *rest.GetTasksParamsSort) (*stdlv1.SortOrder, error) {
@@ -452,7 +446,7 @@ func etagForVersion(version int64) string {
 	return strconv.Quote(strconv.FormatInt(version, 10))
 }
 
-func applyBatchCondition(index int, item *stdlv1.WriteItem, version *int64, exists *bool) error {
+func applyBatchCondition(index int, item *stdlv1.Op, version *int64, exists *bool) error {
 	item.IfVersion = version
 	item.IfExists = deref(exists)
 	return writecond.Validate(index, item.TaskId, item.IfVersion, item.IfExists)
@@ -461,7 +455,7 @@ func applyBatchCondition(index int, item *stdlv1.WriteItem, version *int64, exis
 // Only the canonical positive decimal form returned by etagForVersion is supported.
 var versionTag = regexp.MustCompile(`^(W/)?"([1-9][0-9]*)"$`)
 
-func (h *Handlers) applyHeaders(ctx context.Context, item *stdlv1.WriteItem, match, none *string) error {
+func (h *Handlers) applyHeaders(ctx context.Context, item *stdlv1.Op, match, none *string) error {
 	switch {
 	case match != nil && none != nil:
 		return status.Error(codes.InvalidArgument, "give at most one of If-Match and If-None-Match")

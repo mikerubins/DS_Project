@@ -162,7 +162,17 @@ grpcurl -plaintext -d '{"task_id":"alpha"}' \
   localhost:50051 stdl.v1.STDList/Read
 grpcurl -plaintext -d '{"prefix":"a"}' \
   localhost:50051 stdl.v1.STDList/Read
+grpcurl -plaintext -d '{"ops":[{"taskId":"new","ifVersion":"0","set":{"title":"Study"}},{"taskId":"beta","modifyFields":{"completed":false,"participants":{}}}]}' \
+  localhost:50051 stdl.v1.STDList/Write
 ```
+
+A gRPC `WriteRequest` carries ordered `Op` messages. Each selects one action
+(`set`, `modifyFields`, `appendParticipants` or `delete`) and can carry its own
+condition. The example creates a task if absent, then clears the participants
+and completion flag on the fixture task `beta`. Each `OpResult` corresponds to
+the operation at the same position. Rebuild gRPC clients and servers together
+when upgrading from milestone `7854a49` because the field numbers and write
+message layout changed. Binary snapshots encoded with the old `Entry` also need migration.
 
 ## Project layout
 
