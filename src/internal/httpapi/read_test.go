@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/encoding/prototext"
 )
 
 type scriptedReadServer struct {
@@ -195,5 +197,45 @@ func TestInvalidProtoSort(t *testing.T) {
 	}
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unknown sort field: %v", err)
+	}
+}
+
+func TestReadListSelectors(t *testing.T) {
+	client := newTestRPCClient(t, grpcsvc.New("test"))
+	for _, tc := range []struct {
+		name, selector string
+		want           []string
+	}{
+		{"omitted", "", []string{"alpha", "beta", "gamma"}},
+		{"empty task IDs", "task_ids {}", nil},
+		{"empty participants", "participants {}", nil},
+		{"empty priorities", "priorities {}", nil},
+		{"task ID union", `task_ids { task_ids: ["gamma", "alpha"] }`, []string{"alpha", "gamma"}},
+		{"participant union", `participants { participants: ["carol", "alice"] }`, []string{"alpha", "gamma"}},
+		{"priority union", "priorities { priorities: [5, 3] }", []string{"beta", "gamma"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var req stdlv1.ReadRequest
+			if err := prototext.Unmarshal([]byte(tc.selector), &req); err != nil {
+				t.Fatal(err)
+			}
+			stream, err := client.Read(t.Context(), &req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range tc.want {
+				msg, err := stream.Recv()
+				if err != nil || msg.GetFin() || msg.GetEntry().GetTaskId() != id {
+					t.Fatalf("want entry %q, got %v, %v", id, msg, err)
+				}
+			}
+			msg, err := stream.Recv()
+			if err != nil || !msg.GetFin() || msg.GetEntry() != nil {
+				t.Fatalf("want fin alone, got %v, %v", msg, err)
+			}
+			if msg, err := stream.Recv(); err != io.EOF {
+				t.Fatalf("want EOF after fin, got %v, %v", msg, err)
+			}
+		})
 	}
 }

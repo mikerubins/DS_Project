@@ -133,15 +133,15 @@ func (s *Server) Read(req *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer)
 			body := dummyEntry(taskID)
 			switch sel := req.Select.(type) {
 			case *stdlv1.ReadRequest_TaskIds:
-				if ids := sel.TaskIds.GetTaskIds(); len(ids) > 0 && !slices.Contains(ids, taskID) {
+				if !slices.Contains(sel.TaskIds.GetTaskIds(), taskID) {
 					continue
 				}
 			case *stdlv1.ReadRequest_Participants:
-				if names := sel.Participants.GetParticipants(); len(names) > 0 && !containsParticipant(body.Participants, names) {
+				if !containsParticipant(body.Participants, sel.Participants.GetParticipants()) {
 					continue
 				}
 			case *stdlv1.ReadRequest_Priorities:
-				if values := sel.Priorities.GetPriorities(); len(values) > 0 && !slices.Contains(values, body.Priority) {
+				if !slices.Contains(sel.Priorities.GetPriorities(), body.Priority) {
 					continue
 				}
 			case *stdlv1.ReadRequest_Completed:

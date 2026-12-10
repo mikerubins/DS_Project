@@ -13,3 +13,80 @@ message Snapshot {
   State state = 1;
   int64 applied = 2;  // Commands applied to reach this state.
 }
+
+message Command {
+  oneof kind {
+    Read read = 1;
+    Write write = 2;
+  }
+}
+
+// An omitted selector selects all tasks. A list matches any of its values (OR).
+// An explicitly empty task-ID, participant, or priority list matches no tasks.
+message Read {
+  oneof select {
+    string task_id = 1;
+    TaskList task_ids = 2;
+    string prefix = 3;
+    TaskRange range = 4;
+    ParticipantList participants = 5;
+    PriorityList priorities = 6;
+    bool completed = 7;  // Explicit false selects incomplete tasks.
+  }
+  SortOrder sort = 8;    // Break ties by ascending task ID.
+  int32 limit = 9;       // Zero means unlimited.
+  bool tasks_only = 10;  // Return only the task ID in each entry.
+}
+
+// One or more mutations execute atomically in order. Later mutations see
+// earlier changes. A failed command leaves the state unchanged.
+message Write {
+  repeated Mutation mutations = 1;
+}
+
+message Mutation {
+  string task_id = 1;
+  oneof change {
+    SetBody set = 2;
+    ModifyAction modify_fields = 3;
+    AppendAction append_participants = 4;
+    bool delete = 5;
+  }
+  Condition condition = 6;  // Omitted for an unconditional mutation.
+}
+
+message Condition {
+  oneof check {
+    // Zero requires absence. Positive versions must match. Negative versions are invalid.
+    int64 version = 1;
+    bool exists = 2;  // True requires an existing task. Explicit false is invalid.
+  }
+}
+
+enum Code {
+  CODE_OK = 0;
+  CODE_NOT_FOUND = 1;
+  CODE_FAILED_PRECONDITION = 2;
+  CODE_INVALID_ARGUMENT = 3;
+  CODE_OUT_OF_RANGE = 4;  // Incrementing the task version would overflow.
+}
+
+message Result {
+  Code code = 1;
+  string message = 2;           // Human-readable failure detail.
+  repeated Entry entries = 3;   // Read matches in sort order.
+  repeated Change changes = 4;  // One per mutation in order on success, empty on failure.
+  Conflict conflict = 5;        // Details of a failed precondition.
+}
+
+message Change {
+  Entry entry = 1;   // Entry after a set, modify, or append. Absent for delete.
+  bool created = 2;  // The mutation created the task.
+  bool deleted = 3;  // The mutation deleted an existing task.
+}
+
+message Conflict {
+  string task_id = 1;
+  int32 index = 2;                     // Zero-based index of the failed mutation.
+  optional int64 current_version = 3;  // Absent when the task does not exist.
+}
