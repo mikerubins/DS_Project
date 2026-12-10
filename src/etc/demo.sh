@@ -118,7 +118,7 @@ run_suite() {
   expect "$B" "$ROUTE" 200 GET '/v1/tasks?participant=alice&limit=2'
   expect "$B" "$ROUTE" 400 GET '/v1/tasks?priority=6'
 
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks?completed=false&sort=priority&limit=3&tasksOnly=true'
+  expect "$B" "$ROUTE" 200 GET '/v1/tasks?completed=false&sort=priority&limit=3&taskIdsOnly=true'
   expect "$B" "$ROUTE" 400 GET '/v1/tasks?completed=true&participant=alice'
   expect "$B" "$ROUTE" 400 GET '/v1/tasks?sort=unknown'
 

@@ -26,7 +26,7 @@ func TestReturnedEntryShapes(t *testing.T) {
 		{"POST", "/new", "{}", nil, 201, []string{"new"}, false, false},
 		{"GET", "/alpha", "", nil, 200, []string{"alpha"}, false, false},
 		{"GET", "?participant=bob&sort=-priority", "", nil, 200, []string{"beta", "alpha"}, true, false},
-		{"GET", "?participant=bob&sort=-priority&tasksOnly=true", "", nil, 200, []string{"beta", "alpha"}, true, true},
+		{"GET", "?participant=bob&sort=-priority&taskIdsOnly=true", "", nil, 200, []string{"beta", "alpha"}, true, true},
 		{"POST", "", `{"entries":[{"task-id":"new","entryBody":{}}]}`, nil, 200, []string{"new"}, true, false},
 		{"PATCH", "", `{"ops":[{"task-id":"new","entryMutables":` + emptyAppend + `},{"task-id":"beta","entryMutables":` + emptyAppend + `}]}`, nil, 200, []string{"new", "beta"}, true, false},
 		{"PATCH", "/new", emptyAppend, http.Header{"If-None-Match": {"*"}}, 201, []string{"new"}, false, false},
@@ -110,7 +110,7 @@ func TestFlatProtoRead(t *testing.T) {
 		}
 	}
 	for _, only := range []bool{true, false} {
-		stream, err := c.Read(t.Context(), &pb.ReadRequest{TasksOnly: only, Limit: 1})
+		stream, err := c.Read(t.Context(), &pb.ReadRequest{TaskIdsOnly: only, Limit: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

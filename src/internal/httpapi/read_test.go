@@ -65,7 +65,7 @@ func TestReadStreamCompletion(t *testing.T) {
 		{name: "task ID OR", path: "/v1/tasks?task-id=gamma&task-id=beta", wantStatus: 200, wantTasks: []string{"beta", "gamma"}},
 		{name: "descending version ties", path: "/v1/tasks?sort=-version", wantStatus: 200, wantTasks: []string{"alpha", "beta", "gamma"}},
 		{name: "ascending version", path: "/v1/tasks?sort=version", wantStatus: 200, wantTasks: []string{"alpha", "beta", "gamma"}},
-		{name: "combined options", path: "/v1/tasks?completed=false&sort=-priority&limit=1&tasksOnly=true", wantStatus: 200, wantTasks: []string{"gamma"}},
+		{name: "combined options", path: "/v1/tasks?completed=false&sort=-priority&limit=1&taskIdsOnly=true", wantStatus: 200, wantTasks: []string{"gamma"}},
 		{name: "completed=true&completed=false", path: "/v1/tasks?completed=true&completed=false", wantStatus: 400, wantDetail: "completed"},
 		{name: "prefix=a&prefix=a", path: "/v1/tasks?prefix=a&prefix=a", wantStatus: 400, wantDetail: "prefix"},
 		{name: "from=a&from=b", path: "/v1/tasks?from=a&from=b", wantStatus: 400, wantDetail: "from"},

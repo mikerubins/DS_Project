@@ -56,7 +56,7 @@ condition and zero-based operation index. The `current` member is present
 when the task exists. Direct gRPC callers receive these details in
 `ErrorInfo` with reason `CONDITION_FAILED` and identifier metadata `task_id`. DELETE returns no ETag.
 
-Full responses contain task-id, title, description, participants, priority, completed and version at the top level of each entry. With tasksOnly=true, each entry contains only task-id. An empty append still advances the version or creates a missing task at version 1.
+Full responses contain task-id, title, description, participants, priority, completed and version at the top level of each entry. With taskIdsOnly=true, each entry contains only task-id. An empty append still advances the version or creates a missing task at version 1.
 
 Collection reads accept at most one selector: task-id, participant, priority,
 prefix, a range (from and/or to), or completed. Repeat task-id, participant,
@@ -64,7 +64,7 @@ or priority to match any supplied value. Use completed=true for completed tasks
 and completed=false for incomplete tasks. Omit completed to include both.
 Sort by task-id (the default), priority or version; prefix the field with a
 minus sign for descending order. Ties use ascending task-id. An unknown sort
-value returns 400. Sorting, limit and tasksOnly can accompany any selector.
+value returns 400. Sorting, limit and taskIdsOnly can accompany any selector.
 
 ## REST API
 

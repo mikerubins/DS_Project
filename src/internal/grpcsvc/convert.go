@@ -11,7 +11,7 @@ func readCommand(req *pb.ReadRequest) (*pb.Command, error) {
 	if err := validateReadRequest(req); err != nil {
 		return nil, err
 	}
-	read := &pb.Read{Sort: req.Sort, Limit: req.Limit, TasksOnly: req.TasksOnly}
+	read := &pb.Read{Sort: req.Sort, Limit: req.Limit, TaskIdsOnly: req.TaskIdsOnly}
 	switch s := req.Select.(type) {
 	case *pb.ReadRequest_TaskId:
 		read.Select = &pb.Read_TaskId{TaskId: s.TaskId}

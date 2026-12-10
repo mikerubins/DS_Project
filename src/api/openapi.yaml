@@ -44,7 +44,7 @@ paths:
         Read all tasks or select a task list by task IDs, participants, priorities,
         completion state, prefix, or the half-open range `[from, to)`.
         Combining selection categories or repeating a scalar selector returns HTTP 400. Repeated IDs, participants, or priorities match any supplied value. The two range bounds form one filter. Missing task IDs are skipped.
-        Use `limit` to cap the response and `tasksOnly` to return only each task-id.
+        Use `limit` to cap the response and `taskIdsOnly` to return only each task-id.
       parameters:
         - name: task-id
           in: query
@@ -93,7 +93,7 @@ paths:
           required: false
           description: Maximum number of entries (0 or absent = no limit)
           schema: { type: integer, format: int32, minimum: 0 }
-        - name: tasksOnly
+        - name: taskIdsOnly
           in: query
           required: false
           description: Return only the task-id of each matching task
@@ -352,7 +352,7 @@ components:
           items: { $ref: '#/components/schemas/TaskIDOnly' }
 
     ReadList:
-      description: Full entries by default, or identifiers alone when tasksOnly is true.
+      description: Full entries by default, or identifiers alone when taskIdsOnly is true.
       anyOf:
         - $ref: '#/components/schemas/EntryList'
         - $ref: '#/components/schemas/TaskIDList'

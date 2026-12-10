@@ -52,7 +52,7 @@ message ReadRequest {
   }
   SortOrder sort = 8;
   int32 limit = 9;
-  bool tasks_only = 10;
+  bool task_ids_only = 10;
 }
 message ParticipantList { repeated string participants = 1; }
 message PriorityList { repeated int32 priorities = 1; }

@@ -221,7 +221,7 @@ type Problem struct {
 	Type  *string `json:"type,omitempty"`
 }
 
-// ReadList Full entries by default, or identifiers alone when tasksOnly is true.
+// ReadList Full entries by default, or identifiers alone when taskIdsOnly is true.
 type ReadList struct {
 	union json.RawMessage
 }
@@ -305,8 +305,8 @@ type GetTasksParams struct {
 	// Limit Maximum number of entries (0 or absent = no limit)
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// TasksOnly Return only the task-id of each matching task
-	TasksOnly *bool `form:"tasksOnly,omitempty" json:"tasksOnly,omitempty"`
+	// TaskIdsOnly Return only the task-id of each matching task
+	TaskIdsOnly *bool `form:"taskIdsOnly,omitempty" json:"taskIdsOnly,omitempty"`
 }
 
 // GetTasksParamsSort defines parameters for GetTasks.
@@ -618,15 +618,15 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// ------------- Optional query parameter "tasksOnly" -------------
+	// ------------- Optional query parameter "taskIdsOnly" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "tasksOnly", r.URL.Query(), &params.TasksOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "taskIdsOnly", r.URL.Query(), &params.TaskIdsOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tasksOnly"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "taskIdsOnly"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tasksOnly", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskIdsOnly", Err: err})
 		}
 		return
 	}

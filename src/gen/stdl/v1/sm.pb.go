@@ -268,9 +268,9 @@ type Read struct {
 	//	*Read_Priorities
 	//	*Read_Completed
 	Select        isRead_Select `protobuf_oneof:"select"`
-	Sort          *SortOrder    `protobuf:"bytes,8,opt,name=sort,proto3" json:"sort,omitempty"`                              // Break ties by ascending task ID.
-	Limit         int32         `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                           // Zero means unlimited.
-	TasksOnly     bool          `protobuf:"varint,10,opt,name=tasks_only,json=tasksOnly,proto3" json:"tasks_only,omitempty"` // Return only the task ID in each entry.
+	Sort          *SortOrder    `protobuf:"bytes,8,opt,name=sort,proto3" json:"sort,omitempty"`                                      // Break ties by ascending task ID.
+	Limit         int32         `protobuf:"varint,9,opt,name=limit,proto3" json:"limit,omitempty"`                                   // Zero means unlimited.
+	TaskIdsOnly   bool          `protobuf:"varint,10,opt,name=task_ids_only,json=taskIdsOnly,proto3" json:"task_ids_only,omitempty"` // Return only the task ID in each entry.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -389,9 +389,9 @@ func (x *Read) GetLimit() int32 {
 	return 0
 }
 
-func (x *Read) GetTasksOnly() bool {
+func (x *Read) GetTaskIdsOnly() bool {
 	if x != nil {
-		return x.TasksOnly
+		return x.TaskIdsOnly
 	}
 	return false
 }
@@ -913,7 +913,7 @@ const file_stdl_v1_sm_proto_rawDesc = "" +
 	"\aCommand\x12#\n" +
 	"\x04read\x18\x01 \x01(\v2\r.stdl.v1.ReadH\x00R\x04read\x12&\n" +
 	"\x05write\x18\x02 \x01(\v2\x0e.stdl.v1.WriteH\x00R\x05writeB\x06\n" +
-	"\x04kind\"\x97\x03\n" +
+	"\x04kind\"\x9c\x03\n" +
 	"\x04Read\x12\x19\n" +
 	"\atask_id\x18\x01 \x01(\tH\x00R\x06taskId\x12.\n" +
 	"\btask_ids\x18\x02 \x01(\v2\x11.stdl.v1.TaskListH\x00R\ataskIds\x12\x18\n" +
@@ -925,10 +925,9 @@ const file_stdl_v1_sm_proto_rawDesc = "" +
 	"priorities\x12\x1e\n" +
 	"\tcompleted\x18\a \x01(\bH\x00R\tcompleted\x12&\n" +
 	"\x04sort\x18\b \x01(\v2\x12.stdl.v1.SortOrderR\x04sort\x12\x14\n" +
-	"\x05limit\x18\t \x01(\x05R\x05limit\x12\x1d\n" +
-	"\n" +
-	"tasks_only\x18\n" +
-	" \x01(\bR\ttasksOnlyB\b\n" +
+	"\x05limit\x18\t \x01(\x05R\x05limit\x12\"\n" +
+	"\rtask_ids_only\x18\n" +
+	" \x01(\bR\vtaskIdsOnlyB\b\n" +
 	"\x06select\"8\n" +
 	"\x05Write\x12/\n" +
 	"\tmutations\x18\x01 \x03(\v2\x11.stdl.v1.MutationR\tmutations\"\xa7\x02\n" +

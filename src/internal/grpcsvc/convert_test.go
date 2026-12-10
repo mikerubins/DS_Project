@@ -43,7 +43,7 @@ func TestReadCommand(t *testing.T) {
 		{"single task", `task_id:"missing"`},
 		{"task IDs", `task_ids:{task_ids:["c","a"]}`},
 		{"empty task IDs", "task_ids:{}"},
-		{"prefix", `prefix:"pre" sort:{field:FIELD_VERSION descending:true} limit:2 tasks_only:true`},
+		{"prefix", `prefix:"pre" sort:{field:FIELD_VERSION descending:true} limit:2 task_ids_only:true`},
 		{"range", `range:{from:"a" to:"c"} sort:{field:FIELD_PRIORITY descending:false}`},
 		{"participants", `participants:{participants:["ann","bob"]}`},
 		{"empty participants", "participants:{}"},

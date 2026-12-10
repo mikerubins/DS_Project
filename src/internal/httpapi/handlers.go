@@ -76,7 +76,7 @@ func (h *Handlers) GetTasks(ctx context.Context, req rest.GetTasksRequestObject)
 	if err != nil {
 		return nil, err
 	}
-	query := &stdlv1.ReadRequest{Sort: sort, Limit: deref(p.Limit), TasksOnly: deref(p.TasksOnly)}
+	query := &stdlv1.ReadRequest{Sort: sort, Limit: deref(p.Limit), TaskIdsOnly: deref(p.TaskIdsOnly)}
 	selectors := 0
 	if p.TaskId != nil {
 		query.Select = &stdlv1.ReadRequest_TaskIds{TaskIds: &stdlv1.TaskList{TaskIds: *p.TaskId}}
@@ -114,7 +114,7 @@ func (h *Handlers) GetTasks(ctx context.Context, req rest.GetTasksRequestObject)
 		return nil, err
 	}
 	var response rest.ReadList
-	if query.TasksOnly {
+	if query.TaskIdsOnly {
 		ids := make([]rest.TaskIDOnly, 0, len(entries))
 		for _, entry := range entries {
 			ids = append(ids, rest.TaskIDOnly{TaskId: entry.TaskId})

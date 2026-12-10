@@ -35,7 +35,7 @@ message Read {
   }
   SortOrder sort = 8;    // Break ties by ascending task ID.
   int32 limit = 9;       // Zero means unlimited.
-  bool tasks_only = 10;  // Return only the task ID in each entry.
+  bool task_ids_only = 10;  // Return only the task ID in each entry.
 }
 
 // One or more mutations execute atomically in order. Later mutations see

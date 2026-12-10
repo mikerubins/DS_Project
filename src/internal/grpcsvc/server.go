@@ -30,8 +30,6 @@ func New(nodeID string) *Server {
 // dummyTaskIDs is the fixed task set returned by the Part I service.
 var dummyTaskIDs = []string{"alpha", "beta", "gamma"}
 
-const defaultPriority int32 = 5
-
 const dummyVersion int64 = 1
 
 // dummyEntry returns the fixed entry for a known task. It also acts as
@@ -78,14 +76,14 @@ func dummyEntryForNode(entry *stdlv1.Entry, nodeID string) *stdlv1.Entry {
 	return entry
 }
 
-func dummyEntryList(taskIDs []string, tasksOnly bool, nodeID string) []*stdlv1.Entry {
+func dummyEntryList(taskIDs []string, taskIdsOnly bool, nodeID string) []*stdlv1.Entry {
 	entries := make([]*stdlv1.Entry, 0, len(taskIDs))
 	for _, taskID := range taskIDs {
 		entry := dummyEntry(taskID)
 		if entry == nil {
 			continue
 		}
-		if tasksOnly {
+		if taskIdsOnly {
 			entry = &stdlv1.Entry{TaskId: taskID}
 		} else {
 			entry = dummyEntryForNode(entry, nodeID)
@@ -143,7 +141,7 @@ func (s *Server) Read(req *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer)
 	if n := int(req.Limit); n > 0 && n < len(taskIDs) {
 		taskIDs = taskIDs[:n]
 	}
-	for _, entry := range dummyEntryList(taskIDs, req.TasksOnly, s.NodeID) {
+	for _, entry := range dummyEntryList(taskIDs, req.TaskIdsOnly, s.NodeID) {
 		if err := stream.Send(&stdlv1.ReadResponse{Entry: entry}); err != nil {
 			return err
 		}
@@ -262,7 +260,7 @@ func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.W
 			continue
 		case *stdlv1.Op_Set:
 			set := action.Set
-			priority := defaultPriority
+			priority := mutation.DefaultPriority
 			if set.Priority != nil {
 				priority = *set.Priority
 			}
@@ -273,7 +271,7 @@ func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.W
 
 		case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
 			if created {
-				entry = &stdlv1.Entry{TaskId: op.TaskId, Priority: defaultPriority}
+				entry = &stdlv1.Entry{TaskId: op.TaskId, Priority: mutation.DefaultPriority}
 			} else {
 				dummyEntryForNode(entry, s.NodeID)
 			}
@@ -308,7 +306,7 @@ func validateWriteOp(i int, op *stdlv1.Op) error {
 	}
 	switch action := op.GetAction().(type) {
 	case *stdlv1.Op_Set:
-		if err := validateSetBody(action.Set); err != nil {
+		if err := mutation.ValidateSet(action.Set); err != nil {
 			return status.Errorf(codes.InvalidArgument, "task-id %q: %v", op.GetTaskId(), err)
 		}
 	case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
@@ -326,44 +324,13 @@ func nextVersion(current int64) (int64, error) {
 	return current + 1, nil
 }
 
-func validateSetBody(body *stdlv1.SetBody) error {
-	if body == nil {
-		return fmt.Errorf("entryBody is required")
-	}
-	if body.Priority != nil && (*body.Priority < 1 || *body.Priority > 5) {
-		return fmt.Errorf("priority must be between 1 and 5")
-	}
-	if len(body.GetParticipants()) > mutation.MaxParticipants {
-		return fmt.Errorf("participants cannot contain more than 5 entries")
-	}
-	return nil
-}
-
 // Write has validated the oneof and every supplied property before applying it.
 func applyDummyMutation(body *stdlv1.Entry, op *stdlv1.Op) error {
 	switch action := op.GetAction().(type) {
 	case *stdlv1.Op_ModifyFields:
-		p := action.ModifyFields
-		if p.Title != nil {
-			body.Title = *p.Title
-		}
-		if p.Description != nil {
-			body.Description = *p.Description
-		}
-		if p.Priority != nil {
-			body.Priority = *p.Priority
-		}
-		if p.Completed != nil {
-			body.Completed = *p.Completed
-		}
-		if p.Participants != nil {
-			body.Participants = slices.Clone(p.Participants.Participants)
-		}
+		mutation.ApplyModify(body, action.ModifyFields)
 	case *stdlv1.Op_AppendParticipants:
-		if len(body.Participants)+len(action.AppendParticipants.Participants) > mutation.MaxParticipants {
-			return fmt.Errorf("resulting list exceeds five participants")
-		}
-		body.Participants = append(body.Participants, action.AppendParticipants.Participants...)
+		return mutation.ApplyAppend(body, action.AppendParticipants)
 	}
 	return nil
 }

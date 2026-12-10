@@ -22,7 +22,7 @@ func TestTaskContentSchemas(t *testing.T) {
 		{"SetBody", `{"title":"edit","participants":["sam"],"priority":2,"completed":false}`, true},
 		{"SetBody", `{"priority":0}`, false},
 		{"Entry", `{"task-id":"a","title":"edit","description":"","participants":[],"completed":false,"priority":5,"version":2}`, true},
-		{"TaskIDOnly", `{"task-id":"a"}`, true}, // tasksOnly projection
+		{"TaskIDOnly", `{"task-id":"a"}`, true}, // taskIdsOnly projection
 		{"ModifyAction", `{"completed":false,"title":"","participants":["sam"]}`, true},
 		{"ModifyAction", `{"participants":[]}`, true},
 		{"AppendAction", `{"participants":["a","b","c","d","e","f"]}`, false},

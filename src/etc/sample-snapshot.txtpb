@@ -1,0 +1,8 @@
+# proto-file: stdl/v1/sm.proto
+# proto-message: stdl.v1.Snapshot
+state {
+  entries { key: "alpha" value { task_id: "alpha" title: "Prepare demo" participants: ["alice", "bob"] priority: 1 version: 2 } }
+  entries { key: "beta" value { task_id: "beta" title: "Review notes" participants: ["bob"] priority: 3 completed: true version: 1 } }
+  entries { key: "gamma" value { task_id: "gamma" title: "File report" priority: 5 version: 1 } }
+}
+applied: 0
