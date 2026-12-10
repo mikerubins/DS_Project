@@ -97,33 +97,12 @@ func dummyEntryList(taskIDs []string, tasksOnly bool, nodeID string) []*stdlv1.E
 
 // Read is a server-streaming RPC. For Part I it filters and sorts dummy entries.
 func (s *Server) Read(req *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer) error {
-	if req == nil {
-		return status.Error(codes.InvalidArgument, "read request is required")
-	}
-
-	if slices.Contains(req.GetTaskIds().GetTaskIds(), "") {
-		return status.Error(codes.InvalidArgument, "task-id cannot be empty")
-	}
-	if _, ok := stdlv1.SortOrder_Field_name[int32(req.GetSort().GetField())]; !ok {
-		return status.Errorf(codes.InvalidArgument, "invalid sort field %d", req.Sort.Field)
-	}
-	if req.Limit < 0 {
-		return status.Error(codes.InvalidArgument, "limit cannot be negative")
-	}
-	for _, priority := range req.GetPriorities().GetPriorities() {
-		if priority < 1 || priority > 5 {
-			return status.Errorf(codes.InvalidArgument, "priority %d must be between 1 and 5", priority)
-		}
+	if err := validateReadRequest(req); err != nil {
+		return err
 	}
 	r := req.GetRange()
-	if r.GetFrom() != "" && r.GetTo() != "" && r.GetFrom() >= r.GetTo() {
-		return status.Error(codes.InvalidArgument, "range from must be less than range to")
-	}
 	var taskIDs []string
 	if single, ok := req.Select.(*stdlv1.ReadRequest_TaskId); ok {
-		if single.TaskId == "" {
-			return status.Error(codes.InvalidArgument, "task-id is required")
-		}
 		if dummyEntry(single.TaskId) == nil {
 			return status.Errorf(codes.NotFound, "task-id %q not found", single.TaskId)
 		}
@@ -170,6 +149,35 @@ func (s *Server) Read(req *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer)
 		}
 	}
 	return stream.Send(&stdlv1.ReadResponse{Fin: true})
+}
+
+func validateReadRequest(req *stdlv1.ReadRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, "read request is required")
+	}
+
+	if slices.Contains(req.GetTaskIds().GetTaskIds(), "") {
+		return status.Error(codes.InvalidArgument, "task-id cannot be empty")
+	}
+	if _, ok := stdlv1.SortOrder_Field_name[int32(req.GetSort().GetField())]; !ok {
+		return status.Errorf(codes.InvalidArgument, "invalid sort field %d", req.Sort.Field)
+	}
+	if req.Limit < 0 {
+		return status.Error(codes.InvalidArgument, "limit cannot be negative")
+	}
+	for _, priority := range req.GetPriorities().GetPriorities() {
+		if priority < 1 || priority > 5 {
+			return status.Errorf(codes.InvalidArgument, "priority %d must be between 1 and 5", priority)
+		}
+	}
+	r := req.GetRange()
+	if r.GetFrom() != "" && r.GetTo() != "" && r.GetFrom() >= r.GetTo() {
+		return status.Error(codes.InvalidArgument, "range from must be less than range to")
+	}
+	if single, ok := req.Select.(*stdlv1.ReadRequest_TaskId); ok && single.TaskId == "" {
+		return status.Error(codes.InvalidArgument, "task-id is required")
+	}
+	return nil
 }
 
 func containsParticipant(have, wanted []string) bool {
@@ -226,27 +234,8 @@ func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.W
 
 	// Validate the complete batch before computing or returning any entries.
 	for i, op := range ops {
-		if op == nil {
-			return nil, status.Error(codes.InvalidArgument, "write item cannot be null")
-		}
-		if op.GetTaskId() == "" {
-			return nil, status.Error(codes.InvalidArgument, "task-id is required")
-		}
-		if err := writecond.Validate(i, op.TaskId, op.IfVersion, op.IfExists); err != nil {
+		if err := validateWriteOp(i, op); err != nil {
 			return nil, err
-		}
-		if op.GetAction() == nil {
-			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: no write operation", op.GetTaskId())
-		}
-		switch action := op.GetAction().(type) {
-		case *stdlv1.Op_Set:
-			if err := validateDummyBody(action.Set); err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", op.GetTaskId(), err)
-			}
-		case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
-			if err := mutation.Validate(op); err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, op.TaskId, err)
-			}
 		}
 	}
 
@@ -304,6 +293,32 @@ func (s *Server) Write(_ context.Context, batch *stdlv1.WriteRequest) (*stdlv1.W
 	return out, nil
 }
 
+func validateWriteOp(i int, op *stdlv1.Op) error {
+	if op == nil {
+		return status.Error(codes.InvalidArgument, "write item cannot be null")
+	}
+	if op.GetTaskId() == "" {
+		return status.Error(codes.InvalidArgument, "task-id is required")
+	}
+	if err := writecond.Validate(i, op.TaskId, op.IfVersion, op.IfExists); err != nil {
+		return err
+	}
+	if op.GetAction() == nil {
+		return status.Errorf(codes.InvalidArgument, "task-id %q: no write operation", op.GetTaskId())
+	}
+	switch action := op.GetAction().(type) {
+	case *stdlv1.Op_Set:
+		if err := validateSetBody(action.Set); err != nil {
+			return status.Errorf(codes.InvalidArgument, "task-id %q: %v", op.GetTaskId(), err)
+		}
+	case *stdlv1.Op_ModifyFields, *stdlv1.Op_AppendParticipants:
+		if err := mutation.Validate(op); err != nil {
+			return status.Errorf(codes.InvalidArgument, "operation %d: task-id %q: %v", i, op.TaskId, err)
+		}
+	}
+	return nil
+}
+
 func nextVersion(current int64) (int64, error) {
 	if current == math.MaxInt64 {
 		return 0, status.Error(codes.OutOfRange, "task version exhausted")
@@ -311,7 +326,7 @@ func nextVersion(current int64) (int64, error) {
 	return current + 1, nil
 }
 
-func validateDummyBody(body *stdlv1.SetBody) error {
+func validateSetBody(body *stdlv1.SetBody) error {
 	if body == nil {
 		return fmt.Errorf("entryBody is required")
 	}

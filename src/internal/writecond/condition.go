@@ -22,13 +22,26 @@ func Validate(index int, taskID string, version *int64, exists bool) error {
 
 // Failed reports the current version when the task exists. Zero denotes absence.
 func Failed(index int, taskID, condition string, current int64) error {
-	md := map[string]string{"index": strconv.Itoa(index), "task_id": taskID, "condition": condition}
 	actual := "task is absent"
+	var version *int64
 	if current != 0 {
-		md["current"] = strconv.FormatInt(current, 10)
-		actual = "current version is " + md["current"]
+		version = &current
+		actual = "current version is " + strconv.FormatInt(current, 10)
 	}
-	st := status.New(codes.FailedPrecondition, fmt.Sprintf("operation %d: task-id %q: %s failed (%s)", index, taskID, condition, actual))
+	message := fmt.Sprintf("operation %d: task-id %q: %s failed (%s)", index, taskID, condition, actual)
+	return ConflictError(message, index, taskID, condition, version)
+}
+
+// ConflictError attaches machine-readable conflict details to a failure message.
+func ConflictError(message string, index int, taskID, condition string, current *int64) error {
+	md := map[string]string{"index": strconv.Itoa(index), "task_id": taskID}
+	if condition != "" {
+		md["condition"] = condition
+	}
+	if current != nil {
+		md["current"] = strconv.FormatInt(*current, 10)
+	}
+	st := status.New(codes.FailedPrecondition, message)
 	withDetails, err := st.WithDetails(&errdetails.ErrorInfo{Reason: "CONDITION_FAILED", Domain: "stdl", Metadata: md})
 	if err != nil {
 		return st.Err()
