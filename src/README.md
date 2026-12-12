@@ -1,25 +1,27 @@
 # Simple To-Do List
 
-Part I of a distributed-systems project: a To-Do REST API backed by an internal
-gRPC service. The current gRPC service returns fixed dummy tasks; this project
-does not yet persist task changes or implement replicated state.
+Part II of the distributed systems project. Each server process runs an
+in-memory To-Do List state machine. The REST handlers call the internal
+gRPC service, which submits one command per RPC to a shared executor.
+One goroutine owns the state and applies commands sequentially.
 
 ## What is implemented
 
 - Eight REST operations for reading, creating/replacing, modifying, and
   deleting one or multiple tasks.
 - Collection filters for task IDs, participants, priorities, completion state,
-  task-ID prefix/range, sorting, result limit, and task-only responses.
+  task-ID prefix/range, sorting, result limit, and task-ID-only responses.
 - Server-managed task versions and ETags on single-task GET, POST, and PATCH.
 - RFC 9457 `application/problem+json` error responses.
-- Two internal gRPC methods: server-streaming `Read` and unary batch `Write`.
-- Two-node demo: n2 serves REST on port 8081 and forwards its gRPC calls to n1
-  on port 50051. The demo labels the HTTP node and shows the gRPC node in dummy
-  task descriptions.
+- Server-streaming `Read` and unary batch `Write` on `stdl.v1.TodoListService`.
+- Two REST listeners that access the same tasks by sending RPCs to n1.
 
-The dummy service starts each request with the same three tasks: `alpha`,
-`beta`, and `gamma`. Writes and deletes return simulated results; they do not
-change the task set for later requests.
+Writes and deletes are visible to subsequent reads. Each successful read
+streams immutable entries from its execution point followed by a separate
+`fin=true` message, even when there are no entries. The handler sends the
+stream while the executor is free to run later commands. A queued write may
+still execute after cancellation or timeout. Check the current version
+before retrying a write.
 
 New tasks start at version 1. Replacing or patching an existing task advances
 its version once, including a patch that changes several fields. POST defaults omitted title and description to empty strings, participants to an empty
@@ -36,8 +38,9 @@ its content and any write condition. For example:
 {"ops":[{"task-id":"alpha","entryMutables":{"modifyFields":{"title":"Study"}}},{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}
 ```
 
-The server forwards the items in order in one Write RPC. The dummy service
-evaluates each against its fixture. Ordered state transitions are part of Part II.
+The server forwards the whole batch in one Write RPC. Later items see the
+effects of earlier items in order. If any item fails, the entire batch is
+discarded. A successful batch returns results in request order.
 
 Single-task POST, PATCH, and DELETE accept one optional header:
 
@@ -80,8 +83,9 @@ value returns 400. Sorting, limit and taskIdsOnly can accompany any selector.
 | `DELETE /v1/tasks/{task-id}` | Delete one task; a missing task is a no-op | `204` |
 
 Error responses documented by the OpenAPI contract include `400` for invalid
-requests, `404` for a single-task GET of a missing task, and `412` for a failed version
-precondition. See `api/openapi.yaml` for request schemas and operation details.
+requests, `404` for a single-task GET of a missing task, `412` for a failed
+precondition and `503` for an unavailable backend or a read ending without
+`fin`. See `api/openapi.yaml` for request schemas and operation details.
 
 ### Example requests
 
@@ -102,27 +106,31 @@ curl -i -X PATCH 'http://localhost:8080/v1/tasks/alpha' \
   -H 'Content-Type: application/json' \
   -d '{"modifyFields":{"title":"Study","completed":true}}'
 
-# Delete one task, optionally checking its version
+# With the sample snapshot, the preceding PATCH advances alpha from 2 to 3
 curl -i -X DELETE 'http://localhost:8080/v1/tasks/alpha' \
-  -H 'If-Match: "1"'
+  -H 'If-Match: "3"'
 ```
 
 ## Build and run
 
 From `ds_project/src/`, use Go 1.26 or newer, GNU Make, `curl`, and `protoc`
 ([installation instructions](https://protobuf.dev/installation/)). On Windows,
-run these commands in WSL.
+run these commands in WSL. The race detector requires cgo and a C compiler.
 
 ```sh
 # One-time generator setup
 make setup
 
-# Build, start both nodes, and run the status checks
+# Generate bindings and run all packages with the race detector
+make test
+
+# Build, start both nodes, exercise the REST API and stop both nodes
 make demo
 ```
 
-`make check` runs the same two-node checks. The demo needs ports 8080, 8081,
-50051, and 50052 available.
+`make check` runs the same two-node scenario. It uses ports 8080, 8081,
+50051 and 50052. It checks all eight operations, conditional failures,
+rollback, 40 concurrent updates to one task and backend unavailability.
 
 To run the nodes manually, use two terminals. Start n1 first:
 
@@ -137,10 +145,22 @@ make run2
 ```
 
 - n1 serves REST on `http://localhost:8080` and gRPC on `localhost:50051`.
-- n2 serves REST on `http://localhost:8081` and forwards its REST requests to
-  n1's gRPC service.
+  `make run` loads `etc/sample-snapshot.txtpb` with `alpha`, `beta` and `gamma`.
+- n2 serves REST on `http://localhost:8081`. The flag `-target localhost:50051`
+  sends every REST operation to n1. Direct gRPC calls to n2 on port 50052
+  access its own independent, initially empty state. There is no replication,
+  synchronization or automatic failover.
 - The demo starts and stops its own processes. Do not start `make run` or
   `make run2` separately when running `make demo`.
+
+Running `./bin/server` without `-snapshot` starts empty. Use `make run RUNFLAGS=`
+for the same startup mode or `make run RUNFLAGS='-snapshot /path/to/file.txtpb'`
+to load a different protobuf text-format `Snapshot`. The file must contain
+`state` (use `state {}` for an empty snapshot). Each key must match a nonempty
+task ID, with a positive version, priority 1–5 and at most five participants.
+Missing, malformed or invalid snapshots stop startup. Part II ignores the
+`applied` log position. Changes live in memory only. Restarting reloads the
+chosen initial state and never writes back to the snapshot.
 
 ## API documentation and gRPC inspection
 
@@ -154,22 +174,25 @@ The editor can preview changes, but save the YAML explicitly and regenerate
 the REST code afterward. Optional Docker-hosted API tools are available with
 `make tools-up` and can be stopped with `make tools-down`.
 
-The gRPC server has reflection enabled. If `grpcurl` is installed:
+The gRPC server has reflection enabled. The service rename changes the RPC
+paths to `/stdl.v1.TodoListService/Read` and `/stdl.v1.TodoListService/Write`.
+Regenerate and deploy gRPC clients with the server. REST URLs are unchanged.
+If `grpcurl` is installed, try the following commands.
 
 ```sh
 grpcurl -plaintext localhost:50051 list
 grpcurl -plaintext -d '{"task_id":"alpha"}' \
-  localhost:50051 stdl.v1.STDList/Read
+  localhost:50051 stdl.v1.TodoListService/Read
 grpcurl -plaintext -d '{"prefix":"a"}' \
-  localhost:50051 stdl.v1.STDList/Read
+  localhost:50051 stdl.v1.TodoListService/Read
 grpcurl -plaintext -d '{"ops":[{"taskId":"new","ifVersion":"0","set":{"title":"Study"}},{"taskId":"beta","modifyFields":{"completed":false,"participants":{}}}]}' \
-  localhost:50051 stdl.v1.STDList/Write
+  localhost:50051 stdl.v1.TodoListService/Write
 ```
 
 A gRPC `WriteRequest` carries ordered `Op` messages. Each selects one action
 (`set`, `modifyFields`, `appendParticipants` or `delete`) and can carry its own
 condition. The example creates a task if absent, then clears the participants
-and completion flag on the fixture task `beta`. Each `OpResult` corresponds to
+and completion flag on the sample task `beta`. Each `OpResult` corresponds to
 the operation at the same position. Rebuild gRPC clients and servers together
 when upgrading from milestone `7854a49` because the field numbers and write
 message layout changed. Binary snapshots encoded with the old `Entry` also need migration.
@@ -182,8 +205,11 @@ message layout changed. Binary snapshots encoded with the old `Entry` also need 
 | `api/oapi-codegen.yaml` | REST code generator configuration |
 | `proto/stdl/v1/stdl.proto` | Internal gRPC service and message definitions |
 | `internal/httpapi/` | REST-to-gRPC handlers and HTTP error mapping |
-| `internal/grpcsvc/` | Part I dummy gRPC implementation |
-| `cmd/server/` | Starts one HTTP and one gRPC server per node |
+| `proto/stdl/v1/sm.proto` | Command, result, state and snapshot definitions |
+| `internal/grpcsvc/` | RPC validation, conversion, submission and streaming |
+| `internal/executor/` | Serial command queue and state ownership |
+| `internal/sm/` | Deterministic execution, atomic batches and snapshots |
+| `cmd/server/` | Loads the initial state and manages the executor, HTTP and gRPC servers |
 | `etc/demo.sh` | Two-node end-to-end demo and status checks |
 | `gen/` | Generated REST and protobuf code; do not edit by hand |
 

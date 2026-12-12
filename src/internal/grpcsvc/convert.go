@@ -1,6 +1,8 @@
 package grpcsvc
 
 import (
+	"strconv"
+
 	pb "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
 	"github.com/mikerubins/DS_Project/stdl/internal/writecond"
 	"google.golang.org/grpc/codes"
@@ -79,8 +81,8 @@ func readResponses(result *pb.Result) ([]*pb.ReadResponse, error) {
 	return append(out, &pb.ReadResponse{Fin: true}), nil
 }
 
-func writeResponse(result *pb.Result) (*pb.WriteResponse, error) {
-	if err := resultError(result); err != nil {
+func writeResponse(result *pb.Result, ops ...*pb.Op) (*pb.WriteResponse, error) {
+	if err := resultError(result, ops...); err != nil {
 		return nil, err
 	}
 	out := &pb.WriteResponse{}
@@ -95,7 +97,7 @@ func writeResponse(result *pb.Result) (*pb.WriteResponse, error) {
 	return out, nil
 }
 
-func resultError(result *pb.Result) error {
+func resultError(result *pb.Result, ops ...*pb.Op) error {
 	if result == nil {
 		return status.Error(codes.Internal, "missing state machine result")
 	}
@@ -106,7 +108,19 @@ func resultError(result *pb.Result) error {
 		return status.Error(codes.NotFound, result.Message)
 	case pb.Code_CODE_FAILED_PRECONDITION:
 		if c := result.Conflict; c != nil {
-			return writecond.ConflictError(result.Message, int(c.Index), c.TaskId, "", c.CurrentVersion)
+			// Conflict identifies the failed operation. Its requested condition
+			// belongs to the original write and is included in gRPC ErrorInfo.
+			i := int(c.Index)
+			var condition string
+			if i >= 0 && i < len(ops) {
+				op := ops[i]
+				if op.GetIfExists() {
+					condition = "ifExists=true"
+				} else if op.IfVersion != nil {
+					condition = "ifVersion=" + strconv.FormatInt(*op.IfVersion, 10)
+				}
+			}
+			return writecond.ConflictError(result.Message, i, c.TaskId, condition, c.CurrentVersion)
 		}
 		return status.Error(codes.FailedPrecondition, result.Message)
 	case pb.Code_CODE_INVALID_ARGUMENT:

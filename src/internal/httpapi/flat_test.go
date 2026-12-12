@@ -8,13 +8,11 @@ import (
 	"testing"
 
 	pb "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
-	"github.com/mikerubins/DS_Project/stdl/internal/grpcsvc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func TestReturnedEntryShapes(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
 	const emptyAppend = `{"appendParticipants":{"participants":[]}}`
 	for _, tc := range []struct {
 		method, path, body string
@@ -32,6 +30,7 @@ func TestReturnedEntryShapes(t *testing.T) {
 		{"PATCH", "/new", emptyAppend, http.Header{"If-None-Match": {"*"}}, 201, []string{"new"}, false, false},
 		{"PATCH", "/beta", emptyAppend, http.Header{"If-Match": {`"1"`}}, 200, []string{"beta"}, false, false},
 	} {
+		h := newTaskHandler(t)
 		res := writeRequest(t, h, tc.method, tc.path, tc.body, tc.headers, tc.code)
 		var rows []map[string]any
 		if tc.list {
@@ -98,11 +97,12 @@ func TestReturnedEntryShapes(t *testing.T) {
 			}
 		}
 	}
+	h := newTaskHandler(t)
 	writeRequest(t, h, "PATCH", "/beta", emptyAppend, http.Header{"If-None-Match": {"*"}}, 412)
 }
 
 func TestFlatProtoRead(t *testing.T) {
-	c := newTestRPCClient(t, grpcsvc.New("test"))
+	c := newTestRPCClient(t, newTaskService(t))
 	descriptor := (&pb.Entry{}).ProtoReflect().Descriptor()
 	for i, name := range []string{"task_id", "title", "description", "participants", "priority", "completed", "version"} {
 		if f := descriptor.Fields().ByNumber(protoreflect.FieldNumber(1 + i)); f == nil || string(f.Name()) != name {

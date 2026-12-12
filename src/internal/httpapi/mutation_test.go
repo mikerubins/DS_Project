@@ -10,7 +10,6 @@ import (
 
 	"github.com/mikerubins/DS_Project/stdl/gen/rest"
 	pb "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
-	"github.com/mikerubins/DS_Project/stdl/internal/grpcsvc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -82,19 +81,19 @@ func TestRejectInvalidWriteBodies(t *testing.T) {
 }
 
 func TestPatchPropertyPresence(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
 	for _, tc := range []struct {
 		patch, title, description string
 		completed                 bool
 		priority                  int32
 		people                    []string
 	}{
-		{`{"participants":[]}`, "Beta", "dummy beta task (dummy from test)", true, 3, []string{}},
-		{`{"priority":1}`, "Beta", "dummy beta task (dummy from test)", true, 1, []string{"bob"}},
+		{`{"participants":[]}`, "Beta", "Review notes", true, 3, []string{}},
+		{`{"priority":1}`, "Beta", "Review notes", true, 1, []string{"bob"}},
 		{`{"completed":false,"title":"","description":""}`, "", "", false, 3, []string{"bob"}},
-		{`{"participants":["x","y"]}`, "Beta", "dummy beta task (dummy from test)", true, 3, []string{"x", "y"}},
-		{`{"title":"study","participants":["a","b","c","d","e"]}`, "study", "dummy beta task (dummy from test)", true, 3, []string{"a", "b", "c", "d", "e"}},
+		{`{"participants":["x","y"]}`, "Beta", "Review notes", true, 3, []string{"x", "y"}},
+		{`{"title":"study","participants":["a","b","c","d","e"]}`, "study", "Review notes", true, 3, []string{"a", "b", "c", "d", "e"}},
 	} {
+		h := newTaskHandler(t)
 		res := writeRequest(t, h, "PATCH", "/beta", `{"modifyFields":`+tc.patch+"}", http.Header{"If-Match": {`"1"`}}, 200)
 		var entry rest.Entry
 		if err := json.Unmarshal(res.Body.Bytes(), &entry); err != nil {
@@ -108,6 +107,7 @@ func TestPatchPropertyPresence(t *testing.T) {
 		}
 	}
 
+	h := newTaskHandler(t)
 	batch := `{"ops":[{"task-id":"beta","ifVersion":1,"entryMutables":{"appendParticipants":{"participants":["x"]}}},{"task-id":"alpha","ifExists":true,"entryMutables":{"modifyFields":{"participants":["y"]}}}]}`
 	res := writeRequest(t, h, "PATCH", "", batch, nil, 200)
 	var list rest.EntryList
@@ -124,12 +124,12 @@ func TestPatchPropertyPresence(t *testing.T) {
 		`{"appendParticipants":{"participants":["a","b","c","d"]}}`,
 		`{"modifyFields":{"priority":3,"appendParticipants":["a","b","c","d"]}}`,
 	} {
-		writeRequest(t, h, "PATCH", "/alpha", m, nil, 400)
+		writeRequest(t, newTaskHandler(t), "PATCH", "/alpha", m, nil, 400)
 	}
 }
 
 func TestDirectPatchValidation(t *testing.T) {
-	c := newTestRPCClient(t, grpcsvc.New("test"))
+	c := newTestRPCClient(t, newTaskService(t))
 	names := func(v ...string) *pb.ParticipantList { return &pb.ParticipantList{Participants: v} }
 	modify := func(p *pb.ModifyAction) *pb.Op {
 		return &pb.Op{TaskId: "beta", Action: &pb.Op_ModifyFields{ModifyFields: p}}
@@ -167,17 +167,17 @@ func TestDirectPatchValidation(t *testing.T) {
 }
 
 type recordingWriteClient struct {
-	pb.STDListClient
+	pb.TodoListServiceClient
 	batches []*pb.WriteRequest
 }
 
 func (c *recordingWriteClient) Write(ctx context.Context, req *pb.WriteRequest, opts ...grpc.CallOption) (*pb.WriteResponse, error) {
 	c.batches = append(c.batches, req)
-	return c.STDListClient.Write(ctx, req, opts...)
+	return c.TodoListServiceClient.Write(ctx, req, opts...)
 }
 
 func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
-	client := &recordingWriteClient{STDListClient: newTestRPCClient(t, grpcsvc.New("test"))}
+	client := &recordingWriteClient{TodoListServiceClient: newTestRPCClient(t, newTaskService(t))}
 	h := NewHTTPHandler(client, http.NewServeMux())
 	writeRequest(t, h, "PATCH", "", `{"ops":[
 		{"task-id":"beta","ifVersion":1,"entryMutables":{"modifyFields":{"title":"","completed":false}}},
@@ -197,7 +197,7 @@ func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
 }
 
 func TestRenamedJSONProperties(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
+	h := newTaskHandler(t)
 	for _, tc := range []struct {
 		method, path, body, id, title string
 		code                          int

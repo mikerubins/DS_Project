@@ -14,6 +14,7 @@ import (
 
 	"github.com/mikerubins/DS_Project/stdl/gen/rest"
 	stdlv1 "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
+	"github.com/mikerubins/DS_Project/stdl/internal/executor"
 	"github.com/mikerubins/DS_Project/stdl/internal/grpcsvc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -24,12 +25,12 @@ import (
 )
 
 type scriptedReadServer struct {
-	stdlv1.UnimplementedSTDListServer
+	stdlv1.UnimplementedTodoListServiceServer
 	messages []*stdlv1.ReadResponse
 	err      error
 }
 
-func (s scriptedReadServer) Read(_ *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer) error {
+func (s scriptedReadServer) Read(_ *stdlv1.ReadRequest, stream stdlv1.TodoListService_ReadServer) error {
 	for _, message := range s.messages {
 		if err := stream.Send(message); err != nil {
 			return err
@@ -44,7 +45,7 @@ func TestReadStreamCompletion(t *testing.T) {
 	deadline := status.Error(codes.DeadlineExceeded, "backend deadline")
 	for _, tc := range []struct {
 		name, path string
-		server     stdlv1.STDListServer
+		server     stdlv1.TodoListServiceServer
 		wantStatus int
 		wantTasks  []string
 		wantDetail string
@@ -110,11 +111,21 @@ func TestReadStreamCompletion(t *testing.T) {
 			server:     scriptedReadServer{messages: []*stdlv1.ReadResponse{entry, entry, fin}},
 			wantStatus: 500, wantDetail: "expected one entry",
 		},
+		{
+			name: "entry after fin", path: "/v1/tasks",
+			server:     scriptedReadServer{messages: []*stdlv1.ReadResponse{fin, entry}},
+			wantStatus: 500, wantDetail: "after fin",
+		},
+		{
+			name: "entry on fin", path: "/v1/tasks",
+			server:     scriptedReadServer{messages: []*stdlv1.ReadResponse{{Entry: entry.Entry, Fin: true}}},
+			wantStatus: 500, wantDetail: "contains an entry",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service := tc.server
 			if service == nil {
-				service = grpcsvc.New("test")
+				service = newTaskService(t)
 			}
 			handler := newReadTestHandler(t, service)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -163,18 +174,36 @@ func TestReadStreamCompletion(t *testing.T) {
 	}
 }
 
-func newReadTestHandler(t *testing.T, service stdlv1.STDListServer) http.Handler {
+// Give each independent case a fresh executor and known task versions.
+func newTaskService(t *testing.T) *grpcsvc.Server {
+	t.Helper()
+	state := &stdlv1.State{Entries: map[string]*stdlv1.Entry{
+		"alpha": {TaskId: "alpha", Title: "Alpha", Participants: []string{"alice", "bob"}, Priority: 1, Version: 1},
+		"beta":  {TaskId: "beta", Title: "Beta", Description: "Review notes", Participants: []string{"bob"}, Priority: 3, Completed: true, Version: 1},
+		"gamma": {TaskId: "gamma", Title: "Gamma", Participants: []string{"carol"}, Priority: 5, Version: 1},
+	}}
+	exec := executor.New(state)
+	go exec.Run(t.Context())
+	return grpcsvc.New(exec)
+}
+
+func newTaskHandler(t *testing.T) http.Handler {
+	t.Helper()
+	return newReadTestHandler(t, newTaskService(t))
+}
+
+func newReadTestHandler(t *testing.T, service stdlv1.TodoListServiceServer) http.Handler {
 	t.Helper()
 	return NewHTTPHandler(newTestRPCClient(t, service), http.NewServeMux())
 }
 
-func newTestRPCClient(t *testing.T, service stdlv1.STDListServer) stdlv1.STDListClient {
+func newTestRPCClient(t *testing.T, service stdlv1.TodoListServiceServer) stdlv1.TodoListServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	t.Cleanup(func() { _ = listener.Close() })
 	server := grpc.NewServer()
 	t.Cleanup(server.Stop)
-	stdlv1.RegisterSTDListServer(server, service)
+	stdlv1.RegisterTodoListServiceServer(server, service)
 	go func() { _ = server.Serve(listener) }()
 	conn, err := grpc.NewClient("passthrough:///bufconn",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -186,11 +215,11 @@ func newTestRPCClient(t *testing.T, service stdlv1.STDListServer) stdlv1.STDList
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return stdlv1.NewSTDListClient(conn)
+	return stdlv1.NewTodoListServiceClient(conn)
 }
 
 func TestInvalidProtoSort(t *testing.T) {
-	client := newTestRPCClient(t, grpcsvc.New("test"))
+	client := newTestRPCClient(t, newTaskService(t))
 	stream, err := client.Read(t.Context(), &stdlv1.ReadRequest{Sort: &stdlv1.SortOrder{Field: 99}})
 	if err == nil {
 		_, err = stream.Recv()
@@ -201,7 +230,7 @@ func TestInvalidProtoSort(t *testing.T) {
 }
 
 func TestReadListSelectors(t *testing.T) {
-	client := newTestRPCClient(t, grpcsvc.New("test"))
+	client := newTestRPCClient(t, newTaskService(t))
 	for _, tc := range []struct {
 		name, selector string
 		want           []string

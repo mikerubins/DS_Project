@@ -12,7 +12,6 @@ import (
 
 	"github.com/mikerubins/DS_Project/stdl/gen/rest"
 	pb "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
-	"github.com/mikerubins/DS_Project/stdl/internal/grpcsvc"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -47,7 +46,6 @@ func writeRequest(t *testing.T, h http.Handler, method, path, body string, heade
 }
 
 func TestSingleTaskVersions(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
 	for _, tc := range []struct {
 		name, method, path, body string
 		headers                  http.Header
@@ -69,9 +67,10 @@ func TestSingleTaskVersions(t *testing.T) {
 		{"delete existing", "DELETE", "/alpha", "", http.Header{"If-Match": {"*"}}, 204, 0},
 		{"delete create condition", "DELETE", "/new", "", http.Header{"If-None-Match": {"*"}}, 204, 0},
 		{"delete failed", "DELETE", "/alpha", "", http.Header{"If-None-Match": {"*"}}, 412, 0},
-		{"read still at fixture version", "GET", "/alpha", "", nil, 200, 1},
+		{"read initial version", "GET", "/alpha", "", nil, 200, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			h := newTaskHandler(t)
 			res := writeRequest(t, h, tc.method, tc.path, tc.body, tc.headers, tc.status)
 			if tc.version > 0 {
 				var entry rest.Entry
@@ -120,7 +119,7 @@ func TestSingleTaskVersions(t *testing.T) {
 }
 
 func TestRejectConditionalHeaders(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
+	h := newTaskHandler(t)
 	for _, value := range []string{"", " \t", "1", `"1`, `1"`, `""1""`, `"0"`, `"-1"`, `"+1"`, `"01"`, `" 1"`, `"1","2"`, `W/1`, `W/"x"`, `"9223372036854775808"`} {
 		t.Run("match "+value, func(t *testing.T) {
 			writeRequest(t, h, "POST", "/alpha", setJSON, http.Header{"If-Match": {value}}, 400)
@@ -145,7 +144,7 @@ func TestRejectConditionalHeaders(t *testing.T) {
 }
 
 func TestRejectVersionAssignments(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
+	h := newTaskHandler(t)
 	for _, tc := range []struct{ method, path, body string }{
 		{"POST", "/alpha", `{"entryBody":{"version":0}}`},
 		{"POST", "", `{"entries":[{"task-id":"a","entryBody":{}},{"task-id":"b","entryBody":{"version":null}}]}`},
@@ -159,7 +158,6 @@ func TestRejectVersionAssignments(t *testing.T) {
 }
 
 func TestBatchWriteConditions(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
 	for _, method := range []string{"POST", "PATCH"} {
 		for _, tc := range []struct {
 			name, task, condition string
@@ -182,6 +180,7 @@ func TestBatchWriteConditions(t *testing.T) {
 			{"wrong exists type", "alpha", `,"ifExists":1`, 400, 0},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				h := newTaskHandler(t)
 				wrapper, op := "entries", `"entryBody":{"priority":1}`
 				if method == "PATCH" {
 					wrapper, op = "ops", `"entryMutables":{"appendParticipants":{"participants":["sam"]}}`
@@ -217,7 +216,6 @@ func TestBatchWriteConditions(t *testing.T) {
 }
 
 func TestDirectWriteConditions(t *testing.T) {
-	c := newTestRPCClient(t, grpcsvc.New("test"))
 	for _, tc := range []struct {
 		name, task string
 		version    *int64
@@ -236,6 +234,7 @@ func TestDirectWriteConditions(t *testing.T) {
 		{"conflict", "new", proto.Int64(0), true, codes.InvalidArgument, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			c := newTestRPCClient(t, newTaskService(t))
 			set := &pb.Op_Set{Set: &pb.SetBody{Priority: proto.Int32(2)}}
 			out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{
 				{TaskId: "beta", Action: set},

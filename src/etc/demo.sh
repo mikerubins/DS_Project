@@ -1,6 +1,5 @@
 #!/usr/bin/env sh
-# Build both nodes, run every documented status check against each in parallel,
-# then stop only the server processes started by this script.
+# Run a stateful sequence through both REST listeners and one gRPC backend.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -10,12 +9,12 @@ LOG_DIR="${TMPDIR:-/tmp}/stdl-demo-$$"
 mkdir "$LOG_DIR"
 N1_LOG="$LOG_DIR/n1.log"
 N2_LOG="$LOG_DIR/n2.log"
-TEST_8080_LOG="$LOG_DIR/http-8080.log"
-TEST_8081_LOG="$LOG_DIR/http-8081.log"
+BODY="$LOG_DIR/response.json"
 P1=
 P2=
-T1=
-T2=
+writers=
+N1=http://localhost:8080
+N2=http://localhost:8081
 
 stop_process() {
   process_id=$1
@@ -28,12 +27,11 @@ stop_process() {
 cleanup() {
   status=$?
   trap - EXIT INT TERM
-  stop_process "$T2"
-  stop_process "$T1"
+  for pid in $writers; do stop_process "$pid"; done
   stop_process "$P2"
   stop_process "$P1"
   if [ "$status" -eq 0 ]; then
-    rm -f "$N1_LOG" "$N2_LOG" "$TEST_8080_LOG" "$TEST_8081_LOG"
+    rm -f "$N1_LOG" "$N2_LOG" "$BODY"
     rmdir "$LOG_DIR" 2>/dev/null || true
   else
     echo "Demo logs kept in $LOG_DIR"
@@ -57,7 +55,7 @@ wait_for_server() {
       cat "$log_file"
       return 1
     fi
-    if curl -fsS -o /dev/null "$url/openapi.yaml"; then
+    if grep -q 'REST listening' "$log_file" && curl -fs --max-time 2 -o /dev/null "$url/v1/tasks"; then
       echo "$name ready at $url"
       return 0
     fi
@@ -74,134 +72,137 @@ echo "Building the server..."
 make -f Makefile build
 
 echo "Starting n1 on :8080 and n2 on :8081 (forwarding to n1)..."
-./bin/server -id n1 -http :8080 -grpc :50051 >"$N1_LOG" 2>&1 &
+./bin/server -id n1 -http :8080 -grpc :50051 -snapshot etc/sample-snapshot.txtpb >"$N1_LOG" 2>&1 &
 P1=$!
-wait_for_server n1 "$P1" http://localhost:8080 "$N1_LOG"
+wait_for_server n1 "$P1" "$N1" "$N1_LOG"
 
 ./bin/server -id n2 -http :8081 -grpc :50052 -target localhost:50051 >"$N2_LOG" 2>&1 &
 P2=$!
-wait_for_server n2 "$P2" http://localhost:8081 "$N2_LOG"
+wait_for_server n2 "$P2" "$N2" "$N2_LOG"
 
 JSON='Content-Type: application/json'
 
-# expect <base-url> <route-label> <status> <method> <path> [curl arguments...]
+body_has() {
+  if ! grep -Fq "$1" "$BODY"; then
+    echo "Expected $1 in response:"
+    cat "$BODY"
+    exit 1
+  fi
+}
+
+# expect <base-url> <status> <method> <path> [curl arguments...]
 expect() {
   base=$1
-  route=$2
-  want=$3
-  method=$4
-  path=$5
-  shift 5
-
-  if ! got=$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" "$base$path" "$@"); then
-    printf 'FAIL curl %s %s %s\n' "$method" "$base$path" "$want"
-    FAIL=1
-    return
+  want=$2
+  method=$3
+  path=$4
+  shift 4
+  got=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -X "$method" "$base$path" "$@")
+  printf '%s %-6s %s\n' "$got" "$method" "$base$path"
+  if [ "$got" != "$want" ]; then
+    echo "Expected HTTP $want"
+    cat "$BODY"
+    exit 1
   fi
-  if [ "$got" = "$want" ]; then
-    printf 'ok   %s [%s] %-6s %s\n' "$got" "$route" "$method" "$path"
-  else
-    printf 'FAIL %s [%s] %-6s %s (expected status %s)\n' "$got" "$route" "$method" "$path" "$want"
-    FAIL=1
+  if [ "$want" -ge 400 ]; then
+    body_has "\"status\":$want"
   fi
 }
 
-run_suite() {
-  B=$1
-  REST_NODE=$2
-  GRPC_NODE=$3
-  ROUTE="HTTP $REST_NODE"
-  FAIL=0
-  echo "Testing $B (response from $ROUTE; RPC target $GRPC_NODE)"
+echo "Read the sample snapshot through both listeners"
+expect "$N1" 200 GET /v1/tasks/alpha
+body_has '"title":"Prepare demo"'
+body_has '"version":2}'
+expect "$N2" 200 GET '/v1/tasks?completed=false&sort=priority&limit=2&taskIdsOnly=true'
+body_has '{"entries":[{"task-id":"alpha"},{"task-id":"gamma"}]}'
+expect "$N2" 200 GET '/v1/tasks?participant=alice'
+body_has '"task-id":"alpha"'
+expect "$N1" 400 GET '/v1/tasks?priority=6'
+expect "$N2" 400 GET '/v1/tasks?completed=true&participant=alice'
+expect "$N1" 400 GET '/v1/tasks?sort=unknown'
 
-  # GET /v1/tasks: 200, 400
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks?participant=alice&limit=2'
-  expect "$B" "$ROUTE" 400 GET '/v1/tasks?priority=6'
+echo "Create, modify, replace and delete the same task across nodes"
+expect "$N1" 404 GET /v1/tasks/missing
+expect "$N1" 201 POST /v1/tasks/missing -H "$JSON" -H 'If-None-Match: *' -d '{"title":"Created"}'
+expect "$N2" 200 GET /v1/tasks/missing
+body_has '"title":"Created"'
+body_has '"version":1}'
+expect "$N2" 200 PATCH /v1/tasks/missing -H "$JSON" -H 'If-Match: "1"' \
+  -d '{"modifyFields":{"title":"Edited","completed":true}}'
+expect "$N1" 200 GET /v1/tasks/missing
+body_has '"title":"Edited"'
+body_has '"version":2}'
+expect "$N2" 412 PATCH /v1/tasks/missing -H "$JSON" -H 'If-Match: "1"' \
+  -d '{"modifyFields":{"title":"Stale"}}'
+body_has '"current":2'
+expect "$N1" 412 POST /v1/tasks/missing -H "$JSON" -H 'If-None-Match: *' -d '{}'
+expect "$N1" 400 POST /v1/tasks/missing -H "$JSON" -d '{"priority":6}'
+expect "$N2" 400 PATCH /v1/tasks/missing -H "$JSON" -d '{}'
+expect "$N1" 200 POST /v1/tasks/missing -H "$JSON" -H 'If-Match: "2"' -d '{}'
+body_has '"version":3}'
+expect "$N1" 400 DELETE /v1/tasks/missing -H 'If-Match: invalid'
+expect "$N2" 412 DELETE /v1/tasks/missing -H 'If-Match: "2"'
+expect "$N2" 204 DELETE /v1/tasks/missing -H 'If-Match: "3"'
+expect "$N1" 404 GET /v1/tasks/missing
+expect "$N2" 201 PATCH /v1/tasks/missing -H "$JSON" -H 'If-None-Match: *' \
+  -d '{"modifyFields":{"participants":[]}}'
+body_has '"version":1}'
 
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks?completed=false&sort=priority&limit=3&taskIdsOnly=true'
-  expect "$B" "$ROUTE" 400 GET '/v1/tasks?completed=true&participant=alice'
-  expect "$B" "$ROUTE" 400 GET '/v1/tasks?sort=unknown'
+echo "Check ordered batches and rollback on a failed second condition"
+expect "$N1" 200 POST /v1/tasks -H "$JSON" \
+  -d '{"entries":[{"task-id":"batch","ifVersion":0,"entryBody":{}},{"task-id":"alpha","ifExists":true,"entryBody":{"title":"Demo"}}]}'
+expect "$N2" 200 PATCH /v1/tasks -H "$JSON" \
+  -d '{"ops":[{"task-id":"batch","ifVersion":1,"entryMutables":{"modifyFields":{"title":"Study"}}},{"task-id":"batch","ifVersion":2,"entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}'
+expect "$N1" 400 POST /v1/tasks -H "$JSON" -d '{bad json'
+expect "$N2" 400 PATCH /v1/tasks -H "$JSON" -d '{"ops":[{"task-id":"batch","entryMutables":{}}]}'
+expect "$N1" 412 POST /v1/tasks -H "$JSON" \
+  -d '{"entries":[{"task-id":"rolled-back","entryBody":{}},{"task-id":"batch","ifVersion":99,"entryBody":{}}]}'
+body_has '"current":3'
+expect "$N2" 404 GET /v1/tasks/rolled-back
+expect "$N2" 412 PATCH /v1/tasks -H "$JSON" \
+  -d '{"ops":[{"task-id":"batch","entryMutables":{"modifyFields":{"title":"Rejected"}}},{"task-id":"alpha","ifVersion":99,"entryMutables":{"modifyFields":{"completed":true}}}]}'
+expect "$N1" 200 GET /v1/tasks/batch
+body_has '"title":"Study"'
+body_has '"participants":["sam"]'
+body_has '"version":3}'
+expect "$N1" 400 DELETE /v1/tasks
+expect "$N2" 200 DELETE '/v1/tasks?task-id=batch&task-id=missing'
+body_has '"deleted":2'
+expect "$N1" 200 GET '/v1/tasks?task-id=batch&task-id=missing'
+body_has '"entries":[]'
 
-  # GET /v1/tasks/{task-id}: 200, 404
-  expect "$B" "$ROUTE" 200 GET '/v1/tasks/alpha'
-  expect "$B" "$ROUTE" 404 GET '/v1/tasks/missing'
-
-  # POST /v1/tasks: 200, 400, 412
-  expect "$B" "$ROUTE" 200 POST '/v1/tasks' -H "$JSON" \
-    -d '{"entries":[{"task-id":"alpha","ifExists":true,"entryBody":{"title":"Demo","priority":2}}]}'
-  expect "$B" "$ROUTE" 400 POST '/v1/tasks' -H "$JSON" -d '{bad json'
-  expect "$B" "$ROUTE" 412 POST '/v1/tasks' -H "$JSON" \
-    -d '{"entries":[{"task-id":"alpha","entryBody":{"title":"Demo","priority":2},"ifVersion":99}]}'
-
-  # PATCH /v1/tasks: 200, 400, 412
-  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}'
-  expect "$B" "$ROUTE" 400 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task-id":"alpha","entryMutables":{}}]}'
-  expect "$B" "$ROUTE" 412 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}},"ifVersion":99}]}'
-
-  # DELETE /v1/tasks: 200, 400
-  expect "$B" "$ROUTE" 200 DELETE '/v1/tasks?task-id=alpha&task-id=missing'
-  expect "$B" "$ROUTE" 400 DELETE '/v1/tasks'
-
-  # POST /v1/tasks/{task-id}: 200, 201, 400, 412
-  expect "$B" "$ROUTE" 200 POST '/v1/tasks/alpha' -H "$JSON" \
-    -d '{"title":"Demo","description":"Example task","participants":["alice"],"priority":2,"completed":false}'
-  expect "$B" "$ROUTE" 201 POST '/v1/tasks/demo-new' -H "$JSON" -H 'If-None-Match: *' \
-    -d '{}'
-  expect "$B" "$ROUTE" 400 POST '/v1/tasks/alpha' -H "$JSON" \
-    -d '{"title":"Invalid priority","priority":6}'
-  expect "$B" "$ROUTE" 412 POST '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: "99"' \
-    -d '{"title":"Stale write","priority":2}'
-
-  # PATCH /v1/tasks/{task-id}: 200, 201, 400, 412
-  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: *' \
-    -d '{"modifyFields":{"title":"Study","completed":true}}'
-  expect "$B" "$ROUTE" 400 PATCH '/v1/tasks/alpha' -H "$JSON" -d '{}'
-  expect "$B" "$ROUTE" 412 PATCH '/v1/tasks/alpha' -H "$JSON" -H 'If-Match: "99"' \
-    -d '{"modifyFields":{"title":"Study","completed":true}}'
-
-  expect "$B" "$ROUTE" 201 PATCH '/v1/tasks/missing' -H "$JSON" -H 'If-None-Match: *' \
-    -d '{"modifyFields":{"participants":[]}}'
-  expect "$B" "$ROUTE" 200 PATCH '/v1/tasks' -H "$JSON" \
-    -d '{"ops":[{"task-id":"missing","entryMutables":{"modifyFields":{"completed":false}}}]}'
-
-  # DELETE /v1/tasks/{task-id}: 204, 400, 412
-  expect "$B" "$ROUTE" 204 DELETE '/v1/tasks/alpha' -H 'If-Match: "1"'
-  expect "$B" "$ROUTE" 400 DELETE '/v1/tasks/alpha' -H 'If-Match: not-a-version'
-  expect "$B" "$ROUTE" 412 DELETE '/v1/tasks/alpha' -H 'If-Match: "99"'
-
-  if [ "$FAIL" -ne 0 ]; then
-    echo "Some checks failed for $B."
-    return 1
-  fi
-  printf 'Sample dummy response (HTTP %s, gRPC reply from %s):\n' "$REST_NODE" "$GRPC_NODE"
-  curl -sS -w '\n' "$B/v1/tasks/alpha"
-  echo "All documented status checks passed for $B."
+echo "Run 40 simultaneous updates through the two listeners"
+expect "$N1" 201 POST /v1/tasks/counter -H "$JSON" -d '{}'
+update() {
+  code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X PATCH "$1/v1/tasks/counter" \
+    -H "$JSON" -d '{"appendParticipants":{"participants":[]}}')
+  [ "$code" = 200 ]
 }
-
-echo "Running the same checks against both nodes in parallel..."
-run_suite http://localhost:8080 n1 n1 >"$TEST_8080_LOG" 2>&1 &
-T1=$!
-run_suite http://localhost:8081 n2 n1 >"$TEST_8081_LOG" 2>&1 &
-T2=$!
-
-FAIL=0
-if ! wait "$T1"; then
-  FAIL=1
-fi
-T1=
-if ! wait "$T2"; then
-  FAIL=1
-fi
-T2=
-
-cat "$TEST_8080_LOG"
-cat "$TEST_8081_LOG"
-if [ "$FAIL" -ne 0 ]; then
-  echo "Some checks failed; server logs are in $LOG_DIR."
+i=0
+while [ "$i" -lt 20 ]; do
+  for node in "$N1" "$N2"; do
+    update "$node" &
+    writers="$writers $!"
+  done
+  i=$((i + 1))
+done
+failed=0
+for pid in $writers; do
+  wait "$pid" || failed=1
+done
+writers=
+if [ "$failed" -ne 0 ]; then
+  echo "A concurrent write failed"
   exit 1
 fi
+for node in "$N1" "$N2"; do
+  expect "$node" 200 GET /v1/tasks/counter
+  body_has '"version":41}'
+done
 
-echo "All checks passed on :8080 and :8081."
+echo "Stop n1 and check that n2 reports the unavailable backend"
+stop_process "$P1"
+P1=
+expect "$N2" 503 GET /v1/tasks
+expect "$N2" 503 GET /v1/tasks/alpha
+echo "All stateful checks passed on :8080 and :8081."

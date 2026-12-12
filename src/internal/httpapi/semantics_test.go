@@ -8,14 +8,12 @@ import (
 
 	"github.com/mikerubins/DS_Project/stdl/gen/rest"
 	pb "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1"
-	"github.com/mikerubins/DS_Project/stdl/internal/grpcsvc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestSetDefaults(t *testing.T) {
-	h := newReadTestHandler(t, grpcsvc.New("test"))
 	for _, id := range []string{"new", "beta"} {
 		code, version := 201, int64(1)
 		if id == "beta" {
@@ -28,7 +26,7 @@ func TestSetDefaults(t *testing.T) {
 			{"{}", 5}, {`{"title":"","description":"","participants":[],"completed":false}`, 5},
 			{`{"priority":1}`, 1}, {`{"priority":5}`, 5},
 		} {
-			res := writeRequest(t, h, "POST", "/"+id, tc.body, nil, code)
+			res := writeRequest(t, newTaskHandler(t), "POST", "/"+id, tc.body, nil, code)
 			var single rest.Entry
 			if err := json.Unmarshal(res.Body.Bytes(), &single); err != nil {
 				t.Fatal(err)
@@ -36,7 +34,7 @@ func TestSetDefaults(t *testing.T) {
 			if res.Header().Get("ETag") != fmt.Sprintf(`"%d"`, version) {
 				t.Fatal(res.Header())
 			}
-			batch := writeRequest(t, h, "POST", "", fmt.Sprintf(`{"entries":[{"task-id":%q,"entryBody":%s}]}`, id, tc.body), nil, 200)
+			batch := writeRequest(t, newTaskHandler(t), "POST", "", fmt.Sprintf(`{"entries":[{"task-id":%q,"entryBody":%s}]}`, id, tc.body), nil, 200)
 			var list rest.EntryList
 			if err := json.Unmarshal(batch.Body.Bytes(), &list); err != nil || len(list.Entries) != 1 {
 				t.Fatal(batch.Body)
@@ -49,6 +47,7 @@ func TestSetDefaults(t *testing.T) {
 			}
 		}
 	}
+	h := newTaskHandler(t)
 	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"","entryBody":{}}]}`, nil, 400)
 	writeRequest(t, h, "GET", "?task-id=", "", nil, 400)
 	for _, tc := range []struct {
@@ -57,12 +56,12 @@ func TestSetDefaults(t *testing.T) {
 	}{
 		{nil, 201}, {http.Header{"If-None-Match": {"*"}}, 201}, {http.Header{"If-Match": {"*"}}, 412}, {http.Header{"If-Match": {`"1"`}}, 412},
 	} {
-		writeRequest(t, h, "PATCH", "/missing", modifyJSON, tc.headers, tc.code)
+		writeRequest(t, newTaskHandler(t), "PATCH", "/missing", modifyJSON, tc.headers, tc.code)
 	}
 }
 
 func TestDirectSetAndPatchSemantics(t *testing.T) {
-	c := newTestRPCClient(t, grpcsvc.New("test"))
+	c := newTestRPCClient(t, newTaskService(t))
 	for _, tc := range []struct {
 		id       string
 		priority *int32
@@ -92,6 +91,7 @@ func TestDirectSetAndPatchSemantics(t *testing.T) {
 	}{
 		{"beta", nil, codes.OK}, {"missing", nil, codes.OK}, {"missing", proto.Int64(0), codes.OK}, {"missing", proto.Int64(1), codes.FailedPrecondition},
 	} {
+		c := newTestRPCClient(t, newTaskService(t))
 		out, err := c.Write(t.Context(), &pb.WriteRequest{Ops: []*pb.Op{{TaskId: tc.id, IfVersion: tc.v, Action: patch}}})
 		if status.Code(err) != tc.code {
 			t.Fatal(err)
