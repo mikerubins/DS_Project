@@ -113,10 +113,13 @@ echo "Read the sample snapshot through both listeners"
 expect "$N1" 200 GET /v1/tasks/alpha
 body_has '"title":"Prepare demo"'
 body_has '"version":2}'
-expect "$N2" 200 GET '/v1/tasks?completed=false&sort=priority&limit=2&taskIdsOnly=true'
-body_has '{"entries":[{"task-id":"alpha"},{"task-id":"gamma"}]}'
-expect "$N2" 200 GET '/v1/tasks?participant=alice'
-body_has '"task-id":"alpha"'
+expect "$N2" 200 GET '/v1/tasks?completed=false&sort=-priority&taskIdsOnly=true'
+body_has '{"entries":[{"task-id":"gamma"},{"task-id":"alpha"}]}'
+# The two version-1 tasks tie. The limit must exclude alpha at version 2.
+expect "$N1" 200 GET '/v1/tasks?sort=version&limit=2&taskIdsOnly=true'
+body_has '{"entries":[{"task-id":"beta"},{"task-id":"gamma"}]}'
+expect "$N2" 200 GET '/v1/tasks?participant=alice&taskIdsOnly=true'
+body_has '{"entries":[{"task-id":"alpha"}]}'
 expect "$N1" 400 GET '/v1/tasks?priority=6'
 expect "$N2" 400 GET '/v1/tasks?completed=true&participant=alice'
 expect "$N1" 400 GET '/v1/tasks?sort=unknown'
@@ -135,6 +138,9 @@ body_has '"version":2}'
 expect "$N2" 412 PATCH /v1/tasks/missing -H "$JSON" -H 'If-Match: "1"' \
   -d '{"modifyFields":{"title":"Stale"}}'
 body_has '"current":2'
+expect "$N1" 200 GET /v1/tasks/missing
+body_has '"title":"Edited"'
+body_has '"completed":true,"version":2}'
 expect "$N1" 412 POST /v1/tasks/missing -H "$JSON" -H 'If-None-Match: *' -d '{}'
 expect "$N1" 400 POST /v1/tasks/missing -H "$JSON" -d '{"priority":6}'
 expect "$N2" 400 PATCH /v1/tasks/missing -H "$JSON" -d '{}'
@@ -172,19 +178,22 @@ expect "$N1" 200 GET '/v1/tasks?task-id=batch&task-id=missing'
 body_has '"entries":[]'
 
 echo "Run 40 simultaneous updates through the two listeners"
-expect "$N1" 201 POST /v1/tasks/counter -H "$JSON" -d '{}'
+expect "$N1" 201 POST /v1/tasks/counter -H "$JSON" -d '{"participants":["sam"],"priority":2}'
 update() {
-  code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X PATCH "$1/v1/tasks/counter" \
-    -H "$JSON" -d '{"appendParticipants":{"participants":[]}}')
-  [ "$code" = 200 ]
+  # Each background process needs its own response file and a distinct write.
+  BODY="$LOG_DIR/write-$2.json"
+  expect "$1" 200 PATCH /v1/tasks/counter -H "$JSON" \
+    -d "{\"modifyFields\":{\"title\":\"writer-$2\"}}"
+  body_has "\"title\":\"writer-$2\""
+  rm -f "$BODY"
 }
 i=0
-while [ "$i" -lt 20 ]; do
+while [ "$i" -lt 40 ]; do
   for node in "$N1" "$N2"; do
-    update "$node" &
+    i=$((i + 1))
+    update "$node" "$i" &
     writers="$writers $!"
   done
-  i=$((i + 1))
 done
 failed=0
 for pid in $writers; do
@@ -197,7 +206,8 @@ if [ "$failed" -ne 0 ]; then
 fi
 for node in "$N1" "$N2"; do
   expect "$node" 200 GET /v1/tasks/counter
-  body_has '"version":41}'
+  body_has '"task-id":"counter","title":"writer-'
+  body_has '"description":"","participants":["sam"],"priority":2,"completed":false,"version":41}'
 done
 
 echo "Stop n1 and check that n2 reports the unavailable backend"

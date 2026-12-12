@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -76,33 +77,42 @@ func TestConcurrentRPCWrites(t *testing.T) {
 	defer cancel()
 	const count = 40
 	var wg sync.WaitGroup
-	versions := make(chan int64, count)
-	for range count {
+	replies := make(chan *pb.Entry, count)
+	for i := range count {
 		wg.Go(func() {
-			op := &pb.Op{TaskId: "alpha", Action: &pb.Op_AppendParticipants{AppendParticipants: &pb.AppendAction{}}}
+			// Distinct titles expose replies delivered to the wrong caller.
+			title := "writer-" + strconv.Itoa(i)
+			op := &pb.Op{TaskId: "alpha", Action: &pb.Op_ModifyFields{ModifyFields: &pb.ModifyAction{Title: &title}}}
 			out, err := client.Write(ctx, &pb.WriteRequest{Ops: []*pb.Op{op}})
 			if err != nil || len(out.GetResults()) != 1 {
 				t.Errorf("Write: %v, %v", out, err)
 				return
 			}
-			versions <- out.Results[0].Entry.GetVersion()
+			result := out.Results[0]
+			want := &pb.Entry{TaskId: "alpha", Title: title, Priority: 1, Participants: []string{"alice", "bob"}, Version: result.GetEntry().GetVersion()}
+			if !proto.Equal(result, &pb.OpResult{Entry: want}) {
+				t.Errorf("write %s: got %v, want %v", title, result, want)
+				return
+			}
+			replies <- result.Entry
 		})
 	}
 	wg.Wait()
-	close(versions)
-	seen := make(map[int64]bool)
-	for v := range versions {
-		if v < 2 || v > count+1 || seen[v] {
+	close(replies)
+	seen := make(map[int64]*pb.Entry)
+	for entry := range replies {
+		v := entry.Version
+		if v < 2 || v > count+1 || seen[v] != nil {
 			t.Fatalf("unexpected write version %d", v)
 		}
-		seen[v] = true
+		seen[v] = entry
 	}
 	stream, err := client.Read(ctx, &pb.ReadRequest{Select: &pb.ReadRequest_TaskId{TaskId: "alpha"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rows, err := recvEntries(stream)
-	if err != nil || len(rows) != 1 || rows[0].Version != count+1 || len(seen) != count {
+	if err != nil || len(rows) != 1 || len(seen) != count || !proto.Equal(rows[0], seen[count+1]) {
 		t.Fatalf("read after %d distinct writes: %v, %v", len(seen), rows, err)
 	}
 }
