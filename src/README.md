@@ -113,13 +113,18 @@ curl -i -X DELETE 'http://localhost:8080/v1/tasks/alpha' \
 
 ## Build and run
 
-From `ds_project/src/`, use Go 1.26 or newer, GNU Make, `curl`, and `protoc`
+Use Go 1.26 or newer, GNU Make, `curl`, and `protoc`
 ([installation instructions](https://protobuf.dev/installation/)). On Windows,
 run these commands in WSL. The race detector requires cgo and a C compiler.
 
+From the project root, run `cd src`. Run all commands below in that directory.
+Install the generators once with `go install tool` to use the versions recorded
+in `go.mod`. The `make setup` target requests the latest generator versions
+and installs them, so it can change `go.mod` and `go.sum`.
+
 ```sh
-# One-time generator setup
-make setup
+# Regenerate bindings, tidy dependencies, run go vet and build bin/server
+make build
 
 # Generate bindings and run all packages with the race detector
 make test
@@ -132,16 +137,16 @@ make demo
 50051 and 50052. It checks all eight operations, conditional failures,
 rollback, 40 concurrent updates to one task and backend unavailability.
 
-To run the nodes manually, use two terminals. Start n1 first:
+To run the nodes manually, use two terminals in `src/`. Start n1 first.
 
 ```sh
-make run
+make run   # Build and start n1 with the sample snapshot
 ```
 
-Then start n2 in the second terminal:
+Once n1 is listening, start n2 in the second terminal.
 
 ```sh
-make run2
+make run2  # Use the existing binary and forward REST requests to n1
 ```
 
 - n1 serves REST on `http://localhost:8080` and gRPC on `localhost:50051`.
@@ -193,9 +198,7 @@ A gRPC `WriteRequest` carries ordered `Op` messages. Each selects one action
 (`set`, `modifyFields`, `appendParticipants` or `delete`) and can carry its own
 condition. The example creates a task if absent, then clears the participants
 and completion flag on the sample task `beta`. Each `OpResult` corresponds to
-the operation at the same position. Rebuild gRPC clients and servers together
-when upgrading from milestone `7854a49` because the field numbers and write
-message layout changed. Binary snapshots encoded with the old `Entry` also need migration.
+the operation at the same position.
 
 ## Project layout
 
@@ -207,6 +210,8 @@ message layout changed. Binary snapshots encoded with the old `Entry` also need 
 | `internal/httpapi/` | REST-to-gRPC handlers and HTTP error mapping |
 | `proto/stdl/v1/sm.proto` | Command, result, state and snapshot definitions |
 | `internal/grpcsvc/` | RPC validation, conversion, submission and streaming |
+| `internal/mutation/` | Shared task validation, defaults and mutation helpers |
+| `internal/writecond/` | Write conditions and structured precondition failure details |
 | `internal/executor/` | Serial command queue and state ownership |
 | `internal/sm/` | Deterministic execution, atomic batches and snapshots |
 | `cmd/server/` | Loads the initial state and manages the executor, HTTP and gRPC servers |

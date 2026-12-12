@@ -1,0 +1,44 @@
+# Build and test output
+/src/bin/
+*.test
+*.test.exe
+*.prof
+*.coverprofile
+coverage.out
+coverage.html
+coverage/
+
+# Logs, temporary files and Word owner files
+*.log
+*.tmp
+*.swp
+~$*.docx
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local credentials and environment
+.env
+.env.*
+!.env.example
+.aws/
+.netrc
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Private course submission materials
+/students.json
+/repo.url
+/report.pdf
+/report.docx
+/proj.zip
+
+# Obsolete template
+/src_template/
