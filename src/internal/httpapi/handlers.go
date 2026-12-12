@@ -1,4 +1,4 @@
-// Package httpapi translates the REST API to the TodoListService gRPC API.
+// Package httpapi translates the REST API to the STDList gRPC API.
 package httpapi
 
 import (
@@ -21,12 +21,12 @@ import (
 )
 
 type Handlers struct {
-	STDL stdlv1.TodoListServiceClient
+	STDL stdlv1.STDListClient
 }
 
 var _ rest.StrictServerInterface = (*Handlers)(nil)
 
-func NewHTTPHandler(stdl stdlv1.TodoListServiceClient, mux *http.ServeMux) http.Handler {
+func NewHTTPHandler(stdl stdlv1.STDListClient, mux *http.ServeMux) http.Handler {
 	strict := rest.NewStrictHandlerWithOptions(&Handlers{STDL: stdl}, []rest.StrictMiddlewareFunc{collectionParameters}, rest.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
@@ -322,7 +322,7 @@ func (h *Handlers) DeleteTask(ctx context.Context, req rest.DeleteTaskRequestObj
 	return rest.DeleteTask204Response{}, nil
 }
 
-func recvEntries(stream stdlv1.TodoListService_ReadClient) ([]*stdlv1.Entry, error) {
+func recvEntries(stream stdlv1.STDList_ReadClient) ([]*stdlv1.Entry, error) {
 	var entries []*stdlv1.Entry
 	finished := false
 	for {

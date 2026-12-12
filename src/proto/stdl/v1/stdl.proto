@@ -2,7 +2,7 @@ syntax = "proto3";
 package stdl.v1;
 option go_package = "github.com/mikerubins/DS_Project/stdl/gen/stdl/v1;stdlv1";
 
-service TodoListService {
+service STDList {
   // One task, a list, a prefix or a range; results stream back sorted.
   // NOT_FOUND only when a single task was asked for and it is missing.
   rpc Read(ReadRequest) returns (stream ReadResponse);

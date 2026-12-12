@@ -1208,8 +1208,8 @@ const file_stdl_v1_stdl_proto_rawDesc = "" +
 	"\acreated\x18\x02 \x01(\bR\acreated\x12\x18\n" +
 	"\adeleted\x18\x03 \x01(\bR\adeleted\"<\n" +
 	"\rWriteResponse\x12+\n" +
-	"\aresults\x18\x01 \x03(\v2\x11.stdl.v1.OpResultR\aresults2\x80\x01\n" +
-	"\x0fTodoListService\x125\n" +
+	"\aresults\x18\x01 \x03(\v2\x11.stdl.v1.OpResultR\aresults2x\n" +
+	"\aSTDList\x125\n" +
 	"\x04Read\x12\x14.stdl.v1.ReadRequest\x1a\x15.stdl.v1.ReadResponse0\x01\x126\n" +
 	"\x05Write\x12\x15.stdl.v1.WriteRequest\x1a\x16.stdl.v1.WriteResponseB:Z8github.com/mikerubins/DS_Project/stdl/gen/stdl/v1;stdlv1b\x06proto3"
 
@@ -1260,10 +1260,10 @@ var file_stdl_v1_stdl_proto_depIdxs = []int32{
 	4,  // 11: stdl.v1.Op.append_participants:type_name -> stdl.v1.AppendAction
 	2,  // 12: stdl.v1.OpResult.entry:type_name -> stdl.v1.Entry
 	14, // 13: stdl.v1.WriteResponse.results:type_name -> stdl.v1.OpResult
-	5,  // 14: stdl.v1.TodoListService.Read:input_type -> stdl.v1.ReadRequest
-	12, // 15: stdl.v1.TodoListService.Write:input_type -> stdl.v1.WriteRequest
-	11, // 16: stdl.v1.TodoListService.Read:output_type -> stdl.v1.ReadResponse
-	15, // 17: stdl.v1.TodoListService.Write:output_type -> stdl.v1.WriteResponse
+	5,  // 14: stdl.v1.STDList.Read:input_type -> stdl.v1.ReadRequest
+	12, // 15: stdl.v1.STDList.Write:input_type -> stdl.v1.WriteRequest
+	11, // 16: stdl.v1.STDList.Read:output_type -> stdl.v1.ReadResponse
+	15, // 17: stdl.v1.STDList.Write:output_type -> stdl.v1.WriteResponse
 	16, // [16:18] is the sub-list for method output_type
 	14, // [14:16] is the sub-list for method input_type
 	14, // [14:14] is the sub-list for extension type_name

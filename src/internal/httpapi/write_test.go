@@ -166,7 +166,7 @@ func TestMixedWrite(t *testing.T) {
 }
 
 type emptyWriteServer struct {
-	pb.UnimplementedTodoListServiceServer
+	pb.UnimplementedSTDListServer
 }
 
 func (emptyWriteServer) Write(context.Context, *pb.WriteRequest) (*pb.WriteResponse, error) {

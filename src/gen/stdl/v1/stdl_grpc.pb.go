@@ -19,31 +19,31 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	TodoListService_Read_FullMethodName  = "/stdl.v1.TodoListService/Read"
-	TodoListService_Write_FullMethodName = "/stdl.v1.TodoListService/Write"
+	STDList_Read_FullMethodName  = "/stdl.v1.STDList/Read"
+	STDList_Write_FullMethodName = "/stdl.v1.STDList/Write"
 )
 
-// TodoListServiceClient is the client API for TodoListService service.
+// STDListClient is the client API for STDList service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type TodoListServiceClient interface {
+type STDListClient interface {
 	// One task, a list, a prefix or a range; results stream back sorted.
 	// NOT_FOUND only when a single task was asked for and it is missing.
 	Read(ctx context.Context, in *ReadRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadResponse], error)
 	Write(ctx context.Context, in *WriteRequest, opts ...grpc.CallOption) (*WriteResponse, error)
 }
 
-type todoListServiceClient struct {
+type sTDListClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewTodoListServiceClient(cc grpc.ClientConnInterface) TodoListServiceClient {
-	return &todoListServiceClient{cc}
+func NewSTDListClient(cc grpc.ClientConnInterface) STDListClient {
+	return &sTDListClient{cc}
 }
 
-func (c *todoListServiceClient) Read(ctx context.Context, in *ReadRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadResponse], error) {
+func (c *sTDListClient) Read(ctx context.Context, in *ReadRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &TodoListService_ServiceDesc.Streams[0], TodoListService_Read_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &STDList_ServiceDesc.Streams[0], STDList_Read_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -58,108 +58,108 @@ func (c *todoListServiceClient) Read(ctx context.Context, in *ReadRequest, opts 
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type TodoListService_ReadClient = grpc.ServerStreamingClient[ReadResponse]
+type STDList_ReadClient = grpc.ServerStreamingClient[ReadResponse]
 
-func (c *todoListServiceClient) Write(ctx context.Context, in *WriteRequest, opts ...grpc.CallOption) (*WriteResponse, error) {
+func (c *sTDListClient) Write(ctx context.Context, in *WriteRequest, opts ...grpc.CallOption) (*WriteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(WriteResponse)
-	err := c.cc.Invoke(ctx, TodoListService_Write_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, STDList_Write_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// TodoListServiceServer is the server API for TodoListService service.
-// All implementations must embed UnimplementedTodoListServiceServer
+// STDListServer is the server API for STDList service.
+// All implementations must embed UnimplementedSTDListServer
 // for forward compatibility.
-type TodoListServiceServer interface {
+type STDListServer interface {
 	// One task, a list, a prefix or a range; results stream back sorted.
 	// NOT_FOUND only when a single task was asked for and it is missing.
 	Read(*ReadRequest, grpc.ServerStreamingServer[ReadResponse]) error
 	Write(context.Context, *WriteRequest) (*WriteResponse, error)
-	mustEmbedUnimplementedTodoListServiceServer()
+	mustEmbedUnimplementedSTDListServer()
 }
 
-// UnimplementedTodoListServiceServer must be embedded to have
+// UnimplementedSTDListServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedTodoListServiceServer struct{}
+type UnimplementedSTDListServer struct{}
 
-func (UnimplementedTodoListServiceServer) Read(*ReadRequest, grpc.ServerStreamingServer[ReadResponse]) error {
+func (UnimplementedSTDListServer) Read(*ReadRequest, grpc.ServerStreamingServer[ReadResponse]) error {
 	return status.Error(codes.Unimplemented, "method Read not implemented")
 }
-func (UnimplementedTodoListServiceServer) Write(context.Context, *WriteRequest) (*WriteResponse, error) {
+func (UnimplementedSTDListServer) Write(context.Context, *WriteRequest) (*WriteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Write not implemented")
 }
-func (UnimplementedTodoListServiceServer) mustEmbedUnimplementedTodoListServiceServer() {}
-func (UnimplementedTodoListServiceServer) testEmbeddedByValue()                         {}
+func (UnimplementedSTDListServer) mustEmbedUnimplementedSTDListServer() {}
+func (UnimplementedSTDListServer) testEmbeddedByValue()                 {}
 
-// UnsafeTodoListServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to TodoListServiceServer will
+// UnsafeSTDListServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to STDListServer will
 // result in compilation errors.
-type UnsafeTodoListServiceServer interface {
-	mustEmbedUnimplementedTodoListServiceServer()
+type UnsafeSTDListServer interface {
+	mustEmbedUnimplementedSTDListServer()
 }
 
-func RegisterTodoListServiceServer(s grpc.ServiceRegistrar, srv TodoListServiceServer) {
-	// If the following call panics, it indicates UnimplementedTodoListServiceServer was
+func RegisterSTDListServer(s grpc.ServiceRegistrar, srv STDListServer) {
+	// If the following call panics, it indicates UnimplementedSTDListServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&TodoListService_ServiceDesc, srv)
+	s.RegisterService(&STDList_ServiceDesc, srv)
 }
 
-func _TodoListService_Read_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _STDList_Read_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(ReadRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(TodoListServiceServer).Read(m, &grpc.GenericServerStream[ReadRequest, ReadResponse]{ServerStream: stream})
+	return srv.(STDListServer).Read(m, &grpc.GenericServerStream[ReadRequest, ReadResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type TodoListService_ReadServer = grpc.ServerStreamingServer[ReadResponse]
+type STDList_ReadServer = grpc.ServerStreamingServer[ReadResponse]
 
-func _TodoListService_Write_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _STDList_Write_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(WriteRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(TodoListServiceServer).Write(ctx, in)
+		return srv.(STDListServer).Write(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: TodoListService_Write_FullMethodName,
+		FullMethod: STDList_Write_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(TodoListServiceServer).Write(ctx, req.(*WriteRequest))
+		return srv.(STDListServer).Write(ctx, req.(*WriteRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// TodoListService_ServiceDesc is the grpc.ServiceDesc for TodoListService service.
+// STDList_ServiceDesc is the grpc.ServiceDesc for STDList service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var TodoListService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "stdl.v1.TodoListService",
-	HandlerType: (*TodoListServiceServer)(nil),
+var STDList_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "stdl.v1.STDList",
+	HandlerType: (*STDListServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Write",
-			Handler:    _TodoListService_Write_Handler,
+			Handler:    _STDList_Write_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Read",
-			Handler:       _TodoListService_Read_Handler,
+			Handler:       _STDList_Read_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -167,17 +167,17 @@ func TestDirectPatchValidation(t *testing.T) {
 }
 
 type recordingWriteClient struct {
-	pb.TodoListServiceClient
+	pb.STDListClient
 	batches []*pb.WriteRequest
 }
 
 func (c *recordingWriteClient) Write(ctx context.Context, req *pb.WriteRequest, opts ...grpc.CallOption) (*pb.WriteResponse, error) {
 	c.batches = append(c.batches, req)
-	return c.TodoListServiceClient.Write(ctx, req, opts...)
+	return c.STDListClient.Write(ctx, req, opts...)
 }
 
 func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
-	client := &recordingWriteClient{TodoListServiceClient: newTestRPCClient(t, newTaskService(t))}
+	client := &recordingWriteClient{STDListClient: newTestRPCClient(t, newTaskService(t))}
 	h := NewHTTPHandler(client, http.NewServeMux())
 	writeRequest(t, h, "PATCH", "", `{"ops":[
 		{"task-id":"beta","ifVersion":1,"entryMutables":{"modifyFields":{"title":"","completed":false}}},

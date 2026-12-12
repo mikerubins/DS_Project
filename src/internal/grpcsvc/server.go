@@ -12,7 +12,7 @@ import (
 )
 
 type Server struct {
-	pb.UnimplementedTodoListServiceServer
+	pb.UnimplementedSTDListServer
 	exec *executor.Executor
 }
 
@@ -20,7 +20,7 @@ func New(exec *executor.Executor) *Server {
 	return &Server{exec: exec}
 }
 
-func (s *Server) Read(req *pb.ReadRequest, stream pb.TodoListService_ReadServer) error {
+func (s *Server) Read(req *pb.ReadRequest, stream pb.STDList_ReadServer) error {
 	cmd, err := readCommand(req)
 	if err != nil {
 		return err

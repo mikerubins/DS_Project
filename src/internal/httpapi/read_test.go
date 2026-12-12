@@ -25,12 +25,12 @@ import (
 )
 
 type scriptedReadServer struct {
-	stdlv1.UnimplementedTodoListServiceServer
+	stdlv1.UnimplementedSTDListServer
 	messages []*stdlv1.ReadResponse
 	err      error
 }
 
-func (s scriptedReadServer) Read(_ *stdlv1.ReadRequest, stream stdlv1.TodoListService_ReadServer) error {
+func (s scriptedReadServer) Read(_ *stdlv1.ReadRequest, stream stdlv1.STDList_ReadServer) error {
 	for _, message := range s.messages {
 		if err := stream.Send(message); err != nil {
 			return err
@@ -45,7 +45,7 @@ func TestReadStreamCompletion(t *testing.T) {
 	deadline := status.Error(codes.DeadlineExceeded, "backend deadline")
 	for _, tc := range []struct {
 		name, path string
-		server     stdlv1.TodoListServiceServer
+		server     stdlv1.STDListServer
 		wantStatus int
 		wantTasks  []string
 		wantDetail string
@@ -192,18 +192,18 @@ func newTaskHandler(t *testing.T) http.Handler {
 	return newReadTestHandler(t, newTaskService(t))
 }
 
-func newReadTestHandler(t *testing.T, service stdlv1.TodoListServiceServer) http.Handler {
+func newReadTestHandler(t *testing.T, service stdlv1.STDListServer) http.Handler {
 	t.Helper()
 	return NewHTTPHandler(newTestRPCClient(t, service), http.NewServeMux())
 }
 
-func newTestRPCClient(t *testing.T, service stdlv1.TodoListServiceServer) stdlv1.TodoListServiceClient {
+func newTestRPCClient(t *testing.T, service stdlv1.STDListServer) stdlv1.STDListClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	t.Cleanup(func() { _ = listener.Close() })
 	server := grpc.NewServer()
 	t.Cleanup(server.Stop)
-	stdlv1.RegisterTodoListServiceServer(server, service)
+	stdlv1.RegisterSTDListServer(server, service)
 	go func() { _ = server.Serve(listener) }()
 	conn, err := grpc.NewClient("passthrough:///bufconn",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -215,7 +215,7 @@ func newTestRPCClient(t *testing.T, service stdlv1.TodoListServiceServer) stdlv1
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return stdlv1.NewTodoListServiceClient(conn)
+	return stdlv1.NewSTDListClient(conn)
 }
 
 func TestInvalidProtoSort(t *testing.T) {

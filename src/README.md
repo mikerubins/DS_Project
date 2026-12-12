@@ -13,7 +13,7 @@ One goroutine owns the state and applies commands sequentially.
   task-ID prefix/range, sorting, result limit, and task-ID-only responses.
 - Server-managed task versions and ETags on single-task GET, POST, and PATCH.
 - RFC 9457 `application/problem+json` error responses.
-- Server-streaming `Read` and unary batch `Write` on `stdl.v1.TodoListService`.
+- Server-streaming `Read` and unary batch `Write` on `stdl.v1.STDList`.
 - Two REST listeners that access the same tasks by sending RPCs to n1.
 
 Writes and deletes are visible to subsequent reads. Each successful read
@@ -174,19 +174,19 @@ The editor can preview changes, but save the YAML explicitly and regenerate
 the REST code afterward. Optional Docker-hosted API tools are available with
 `make tools-up` and can be stopped with `make tools-down`.
 
-The gRPC server has reflection enabled. The service rename changes the RPC
-paths to `/stdl.v1.TodoListService/Read` and `/stdl.v1.TodoListService/Write`.
+The gRPC server has reflection enabled. The RPC paths are
+`/stdl.v1.STDList/Read` and `/stdl.v1.STDList/Write`.
 Regenerate and deploy gRPC clients with the server. REST URLs are unchanged.
 If `grpcurl` is installed, try the following commands.
 
 ```sh
 grpcurl -plaintext localhost:50051 list
 grpcurl -plaintext -d '{"task_id":"alpha"}' \
-  localhost:50051 stdl.v1.TodoListService/Read
+  localhost:50051 stdl.v1.STDList/Read
 grpcurl -plaintext -d '{"prefix":"a"}' \
-  localhost:50051 stdl.v1.TodoListService/Read
+  localhost:50051 stdl.v1.STDList/Read
 grpcurl -plaintext -d '{"ops":[{"taskId":"new","ifVersion":"0","set":{"title":"Study"}},{"taskId":"beta","modifyFields":{"completed":false,"participants":{}}}]}' \
-  localhost:50051 stdl.v1.TodoListService/Write
+  localhost:50051 stdl.v1.STDList/Write
 ```
 
 A gRPC `WriteRequest` carries ordered `Op` messages. Each selects one action

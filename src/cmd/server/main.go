@@ -63,7 +63,7 @@ func run() error {
 	defer lis.Close()
 	exec := executor.New(state)
 	gs := grpc.NewServer()
-	stdlv1.RegisterTodoListServiceServer(gs, grpcsvc.New(exec))
+	stdlv1.RegisterSTDListServer(gs, grpcsvc.New(exec))
 	reflection.Register(gs) // lets you poke the server with grpcurl
 
 	// --- gRPC client used by the REST layer (step 5) -----------------------
@@ -94,7 +94,7 @@ func run() error {
 	})
 	hs := &http.Server{
 		Addr:              *httpAddr,
-		Handler:           withCORS(*corsOrigin, httpapi.NewHTTPHandler(stdlv1.NewTodoListServiceClient(conn), mux)),
+		Handler:           withCORS(*corsOrigin, httpapi.NewHTTPHandler(stdlv1.NewSTDListClient(conn), mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	httpLis, err := net.Listen("tcp", *httpAddr)
