@@ -141,7 +141,10 @@ func (h *Handlers) SetTasks(ctx context.Context, req rest.SetTasksRequestObject)
 		if item.TaskId == "" {
 			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		body := setBodyToProto(item.EntryBody)
+		body := setBodyToProto(rest.SetBody{
+			Title: item.Title, Description: item.Description, Participants: item.Participants,
+			Priority: item.Priority, Completed: item.Completed,
+		})
 		update := &stdlv1.Op{
 			TaskId: item.TaskId,
 			Action: &stdlv1.Op_Set{Set: body},
@@ -172,7 +175,9 @@ func (h *Handlers) ModifyTasks(ctx context.Context, req rest.ModifyTasksRequestO
 		if item.TaskId == "" {
 			return nil, status.Error(codes.InvalidArgument, "task-id is required")
 		}
-		update, err := patchOp(item.TaskId, item.EntryMutables)
+		update, err := patchOp(item.TaskId, rest.EntryMutables{
+			ModifyFields: item.ModifyFields, AppendParticipants: item.AppendParticipants,
+		})
 		if err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "task-id %q: %v", item.TaskId, err)
 		}

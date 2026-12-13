@@ -111,7 +111,9 @@ paths:
       operationId: setTasks
       summary: Set several tasks atomically
       description: |
-        Create or replace multiple tasks in one atomic operation.
+        Create or replace tasks atomically in request order. Each entry contains `task-id`,
+        optional task fields and an optional condition at the same level.
+        Omitted fields receive POST defaults even on replacement. An ID alone is valid.
         Supply at most one active condition per item: `ifVersion` or `ifExists: true`.
         A failed condition returns 412 with the task-id and zero-based operation index.
         Conditional headers apply only to single-task writes.
@@ -120,7 +122,10 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/SetTasksBody' }
-            example: { entries: [{ task-id: alpha, ifExists: true, entryBody: { priority: 2 } }] }
+            example:
+              entries:
+                - { task-id: alpha, title: Study, priority: 2, ifExists: true }
+                - { task-id: beta }
       responses:
         '200':
           description: The entries after the write, in request order
@@ -134,9 +139,10 @@ paths:
       operationId: modifyTasks
       summary: Modify several tasks atomically
       description: |
-        If the conditions pass for a missing task, apply the mutation to POST defaults and create it at version 1.
-        Modify fields or append participants to multiple tasks
-        in one atomic operation. Exactly one mutation action is allowed per operation.
+        Apply the operations atomically in order. Each item contains `task-id`, an optional
+        condition and exactly one action, `modifyFields` or `appendParticipants`.
+        Omitted fields keep their values. If the conditions pass for a missing task,
+        apply the mutation to POST defaults and create it at version 1.
         Supply at most one active condition per item: `ifVersion` or `ifExists: true`.
         A failed condition returns 412 with the task-id and zero-based operation index.
         Conditional headers apply only to single-task writes.
@@ -145,7 +151,10 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ModifyTasksBody' }
-            example: { ops: [{ task-id: alpha, ifVersion: 1, entryMutables: { appendParticipants: { participants: [sam] } } }] }
+            example:
+              ops:
+                - { task-id: alpha, modifyFields: { title: Review, completed: false }, ifExists: true }
+                - { task-id: beta, appendParticipants: { participants: [Alice] }, ifExists: true }
       responses:
         '200':
           description: The entries after the operation, in request order
@@ -435,13 +444,24 @@ components:
           type: array
           minItems: 1
           items:
-            allOf:
-              - $ref: '#/components/schemas/BatchCondition'
             type: object
-            required: [task-id, entryBody]
-            properties:
-              task-id: { type: string, minLength: 1 }
-              entryBody: { $ref: '#/components/schemas/SetBody' }
+            required: [task-id]
+            allOf:
+              # OpenAPI 3.0 checks additionalProperties within this branch.
+              # List the allowed keys here and reuse the field constraints below.
+              - type: object
+                additionalProperties: false
+                properties:
+                  task-id: { type: string, minLength: 1 }
+                  title: {}
+                  description: {}
+                  participants: {}
+                  priority: {}
+                  completed: {}
+                  ifVersion: {}
+                  ifExists: {}
+              - $ref: '#/components/schemas/SetBody'
+              - $ref: '#/components/schemas/BatchCondition'
 
     ModifyTasksBody:
       type: object
@@ -451,14 +471,22 @@ components:
           type: array
           minItems: 1
           items:
-            allOf:
-              - $ref: '#/components/schemas/BatchCondition'
             type: object
-            required: [task-id, entryMutables]
-            description: One task mutation and its optional condition.
-            properties:
-              task-id: { type: string, minLength: 1 }
-              entryMutables: { $ref: '#/components/schemas/EntryMutables' }
+            required: [task-id]
+            allOf:
+              - type: object
+                additionalProperties: false
+                properties:
+                  task-id: { type: string, minLength: 1 }
+                  modifyFields: { type: object, minProperties: 1 }
+                  appendParticipants: {}
+                  ifVersion: {}
+                  ifExists: {}
+              - $ref: '#/components/schemas/EntryMutables'
+              - $ref: '#/components/schemas/BatchCondition'
+            oneOf:
+              - required: [modifyFields]
+              - required: [appendParticipants]
 
     DeleteResult:
       type: object

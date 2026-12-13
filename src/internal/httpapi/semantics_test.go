@@ -34,7 +34,7 @@ func TestSetDefaults(t *testing.T) {
 			if res.Header().Get("ETag") != fmt.Sprintf(`"%d"`, version) {
 				t.Fatal(res.Header())
 			}
-			batch := writeRequest(t, newTaskHandler(t), "POST", "", fmt.Sprintf(`{"entries":[{"task-id":%q,"entryBody":%s}]}`, id, tc.body), nil, 200)
+			batch := writeRequest(t, newTaskHandler(t), "POST", "", batchFixture(t, "entries", id, tc.body), nil, 200)
 			var list rest.EntryList
 			if err := json.Unmarshal(batch.Body.Bytes(), &list); err != nil || len(list.Entries) != 1 {
 				t.Fatal(batch.Body)
@@ -48,7 +48,7 @@ func TestSetDefaults(t *testing.T) {
 		}
 	}
 	h := newTaskHandler(t)
-	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"","entryBody":{}}]}`, nil, 400)
+	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":""}]}`, nil, 400)
 	writeRequest(t, h, "GET", "?task-id=", "", nil, 400)
 	for _, tc := range []struct {
 		headers http.Header

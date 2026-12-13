@@ -137,8 +137,8 @@ func TestRejectConditionalHeaders(t *testing.T) {
 		writeRequest(t, h, "DELETE", "/alpha", "", headers, 400)
 	}
 	header := http.Header{"If-Match": {"*"}}
-	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"alpha","entryBody":{}}]}`, header, 400)
-	writeRequest(t, h, "PATCH", "", `{"ops":[{"task-id":"alpha","entryMutables":{"modifyFields":{}}}]}`, header, 400)
+	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"alpha"}]}`, header, 400)
+	writeRequest(t, h, "PATCH", "", `{"ops":[{"task-id":"alpha","modifyFields":{"title":"edit"}}]}`, header, 400)
 	writeRequest(t, h, "DELETE", "?task-id=alpha", "", header, 400)
 
 }
@@ -147,9 +147,9 @@ func TestRejectVersionAssignments(t *testing.T) {
 	h := newTaskHandler(t)
 	for _, tc := range []struct{ method, path, body string }{
 		{"POST", "/alpha", `{"entryBody":{"version":0}}`},
-		{"POST", "", `{"entries":[{"task-id":"a","entryBody":{}},{"task-id":"b","entryBody":{"version":null}}]}`},
+		{"POST", "", `{"entries":[{"task-id":"a"},{"task-id":"b","version":null}]}`},
 		{"PATCH", "/alpha", `{"entryMutables":{"modifyFields":{"entryBody":{"version":7}}}}`},
-		{"PATCH", "", `{"ops":[{"task-id":"a","entryMutables":{"modifyFields":{"nameMutable":true,"versionMutable":false,"entryBody":{"title":"edit"}}}}]}`},
+		{"PATCH", "", `{"ops":[{"task-id":"a","modifyFields":{"nameMutable":true,"versionMutable":false,"entryBody":{"title":"edit"}}}]}`},
 		{"PATCH", "/alpha", `{"entryMutables":{"incrementVersion":true}}`},
 		{"PATCH", "/alpha", `{"entryMutables":{"incrementVersion":false,"appendParticipants":{"participants":["sam"]}}}`},
 	} {
@@ -181,9 +181,9 @@ func TestBatchWriteConditions(t *testing.T) {
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				h := newTaskHandler(t)
-				wrapper, op := "entries", `"entryBody":{"priority":1}`
+				wrapper, op := "entries", `"priority":1`
 				if method == "PATCH" {
-					wrapper, op = "ops", `"entryMutables":{"appendParticipants":{"participants":["sam"]}}`
+					wrapper, op = "ops", `"appendParticipants":{"participants":["sam"]}`
 				}
 				body := fmt.Sprintf(`{"%s":[{"task-id":"beta",%s},{"task-id":"%s",%s%s}]}`, wrapper, op, tc.task, op, tc.condition)
 				res := writeRequest(t, h, method, "", body, nil, tc.code)
@@ -212,6 +212,49 @@ func TestBatchWriteConditions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBatchRollback(t *testing.T) {
+	for _, tc := range []struct {
+		method, body string
+		code         int
+	}{
+		{"POST", `{"entries":[
+			{"task-id":"beta","title":"first","ifVersion":1},
+			{"task-id":"beta","ifVersion":1}
+		]}`, 412},
+		{"PATCH", `{"ops":[
+			{"task-id":"beta","modifyFields":{"title":"first"},"ifVersion":1},
+			{"task-id":"beta","appendParticipants":{"participants":[]},"ifVersion":1}
+		]}`, 412},
+		{"PATCH", `{"ops":[
+			{"task-id":"beta","appendParticipants":{"participants":["a","b","c","d"]}},
+			{"task-id":"beta","appendParticipants":{"participants":["e"]}}
+		]}`, 400},
+	} {
+		t.Run(tc.method+"/"+strconv.Itoa(tc.code), func(t *testing.T) {
+			client := &recordingWriteClient{STDListClient: newTestRPCClient(t, newTaskService(t))}
+			h := NewHTTPHandler(client, http.NewServeMux())
+			before := writeRequest(t, h, "GET", "", "", nil, 200)
+			res := writeRequest(t, h, tc.method, "", tc.body, nil, tc.code)
+			if len(client.batches) != 1 || len(client.batches[0].Ops) != 2 {
+				t.Fatal(client.batches)
+			}
+			if tc.code == 412 {
+				// The conflict sees the first mutation's version, but GET must still see version 1.
+				var p rest.Problem
+				if err := json.Unmarshal(res.Body.Bytes(), &p); err != nil || p.Current == nil || *p.Current != 2 ||
+					p.Detail == nil || !strings.Contains(*p.Detail, "operation 1") ||
+					!strings.Contains(*p.Detail, `task-id "beta"`) || !strings.Contains(*p.Detail, "ifVersion=1") {
+					t.Fatal(res.Body)
+				}
+			}
+			after := writeRequest(t, h, "GET", "", "", nil, 200)
+			if after.Body.String() != before.Body.String() {
+				t.Fatalf("failed batch changed state: before %s, after %s", before.Body, after.Body)
+			}
+		})
 	}
 }
 

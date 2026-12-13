@@ -78,17 +78,28 @@ func checkJSONBody(r *http.Request, schema *openapi3.Schema) error {
 		return err
 	}
 
-	content := value.(map[string]any) // All write bodies are objects.
-	if err := rejectRetiredFields(content, ""); err != nil {
+	content, ok := value.(map[string]any)
+	if !ok {
+		return errors.New("expected a JSON object")
+	}
+	if err := rejectRetiredFields(content); err != nil {
 		return err
 	}
 	if r.PathValue("task_id") == "" {
-		batch, field := "entries", "entryBody"
+		batch := "entries"
 		if r.Method == http.MethodPatch {
-			batch, field = "ops", "entryMutables"
+			batch = "ops"
 		}
-		for i, value := range content[batch].([]any) {
-			if err := rejectRetiredFields(value.(map[string]any), field); err != nil {
+		items, ok := content[batch].([]any)
+		if !ok {
+			return fmt.Errorf("expected an array of %s", batch)
+		}
+		for i, value := range items {
+			item, ok := value.(map[string]any)
+			if !ok {
+				return fmt.Errorf("operation %d: expected an object", i)
+			}
+			if err := rejectRetiredFields(item); err != nil {
 				return fmt.Errorf("operation %d: %w", i, err)
 			}
 		}
@@ -97,16 +108,11 @@ func checkJSONBody(r *http.Request, schema *openapi3.Schema) error {
 	return nil
 }
 
-func rejectRetiredFields(obj map[string]any, batchItemField string) error {
+func rejectRetiredFields(obj map[string]any) error {
 	for key, value := range obj {
 		switch key {
 		case "entryBody", "entryMutables":
-			if key != batchItemField {
-				return fmt.Errorf("unexpected wrapper %q", key)
-			}
-			if err := rejectRetiredFields(value.(map[string]any), ""); err != nil {
-				return err
-			}
+			return fmt.Errorf("unexpected wrapper %q", key)
 		case "name", "task", "taskId", "version", "versionMutable", "incrementVersion",
 			"nameMutable", "descriptionMutable", "participantsMutable", "priorityMutable", "completedMutable":
 			return fmt.Errorf("field %q is not writable", key)
@@ -121,7 +127,7 @@ func rejectRetiredFields(obj map[string]any, batchItemField string) error {
 			}
 		case "appendParticipants":
 			if nested, ok := value.(map[string]any); ok {
-				if err := rejectRetiredFields(nested, ""); err != nil {
+				if err := rejectRetiredFields(nested); err != nil {
 					return err
 				}
 			}

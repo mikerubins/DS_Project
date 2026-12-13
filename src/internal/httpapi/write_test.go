@@ -179,9 +179,9 @@ func TestWriteRoutes(t *testing.T) {
 		code               int
 	}{
 		{"POST", "/v1/tasks/new", `{"priority":1}`, 201},
-		{"POST", "/v1/tasks", `{"entries":[{"task-id":"beta","entryBody":{}},{"task-id":"alpha","entryBody":{}}]}`, 200},
+		{"POST", "/v1/tasks", `{"entries":[{"task-id":"beta"},{"task-id":"alpha"}]}`, 200},
 		{"PATCH", "/v1/tasks/alpha", `{"appendParticipants":{"participants":["sam"]}}`, 200},
-		{"PATCH", "/v1/tasks", `{"ops":[{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}`, 200},
+		{"PATCH", "/v1/tasks", `{"ops":[{"task-id":"alpha","appendParticipants":{"participants":["sam"]}}]}`, 200},
 		{"DELETE", "/v1/tasks/alpha", "", 204},
 		{"DELETE", "/v1/tasks?task-id=alpha&task-id=alpha&task-id=missing", "", 200},
 	} {

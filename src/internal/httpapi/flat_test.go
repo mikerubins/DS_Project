@@ -25,8 +25,8 @@ func TestReturnedEntryShapes(t *testing.T) {
 		{"GET", "/alpha", "", nil, 200, []string{"alpha"}, false, false},
 		{"GET", "?participant=bob&sort=-priority", "", nil, 200, []string{"beta", "alpha"}, true, false},
 		{"GET", "?participant=bob&sort=-priority&taskIdsOnly=true", "", nil, 200, []string{"beta", "alpha"}, true, true},
-		{"POST", "", `{"entries":[{"task-id":"new","entryBody":{}}]}`, nil, 200, []string{"new"}, true, false},
-		{"PATCH", "", `{"ops":[{"task-id":"new","entryMutables":` + emptyAppend + `},{"task-id":"beta","entryMutables":` + emptyAppend + `}]}`, nil, 200, []string{"new", "beta"}, true, false},
+		{"POST", "", `{"entries":[{"task-id":"new"}]}`, nil, 200, []string{"new"}, true, false},
+		{"PATCH", "", `{"ops":[{"task-id":"new","appendParticipants":{"participants":[]}},{"task-id":"beta","appendParticipants":{"participants":[]}}]}`, nil, 200, []string{"new", "beta"}, true, false},
 		{"PATCH", "/new", emptyAppend, http.Header{"If-None-Match": {"*"}}, 201, []string{"new"}, false, false},
 		{"PATCH", "/beta", emptyAppend, http.Header{"If-Match": {`"1"`}}, 200, []string{"beta"}, false, false},
 	} {

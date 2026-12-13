@@ -30,17 +30,43 @@ object is valid. PATCH creates a missing task at version 1 by applying the mutat
 An absence condition permits creation. Failed conditions return 412. These rules apply to both single and batch writes. Single-task POST accepts the writable fields directly. Single-task PATCH accepts
 one action, `modifyFields` or `appendParticipants`. In `modifyFields`, supply
 only the fields to change. Supplying `participants` replaces the list, and `[]` clears it. To append,
-use the separate `appendParticipants` action with zero to five names. A task holds up to five participants. Submit an edit and an append as
-two items in one batch if both are needed. Each batch item carries `task-id`,
-its content and any write condition. For example:
+use the separate `appendParticipants` action with zero to five names. A task holds up to five participants.
+
+### Batch requests
+
+`POST /v1/tasks` takes a nonempty `entries` array. Put the task fields and
+optional condition alongside `task-id`. An ID alone creates a task with
+defaults or resets an existing task to those defaults.
 
 ```json
-{"ops":[{"task-id":"alpha","entryMutables":{"modifyFields":{"title":"Study"}}},{"task-id":"alpha","entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}
+{
+  "entries": [
+    {"task-id": "alpha", "title": "Study", "priority": 2, "ifExists": true},
+    {"task-id": "beta"}
+  ]
+}
 ```
 
+`PATCH /v1/tasks` takes a nonempty `ops` array. Each item pairs `task-id`
+and any condition with exactly one action. To edit and then append to the
+same task, use two items. Only the supplied fields change.
+
+```json
+{
+  "ops": [
+    {"task-id": "alpha", "modifyFields": {"completed": false}, "ifExists": true},
+    {"task-id": "alpha", "appendParticipants": {"participants": ["Alice"]}}
+  ]
+}
+```
+
+Unknown batch item fields, including the retired wrappers `entryBody` and
+`entryMutables`, return HTTP 400. Use the exact spelling of each condition.
 The server forwards the whole batch in one Write RPC. Later items see the
 effects of earlier items in order. If any item fails, the entire batch is
 discarded. A successful batch returns results in request order.
+
+### Conditional writes
 
 Single-task POST, PATCH, and DELETE accept one optional header:
 

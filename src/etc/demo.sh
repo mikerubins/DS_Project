@@ -156,17 +156,17 @@ body_has '"version":1}'
 
 echo "Check ordered batches and rollback on a failed second condition"
 expect "$N1" 200 POST /v1/tasks -H "$JSON" \
-  -d '{"entries":[{"task-id":"batch","ifVersion":0,"entryBody":{}},{"task-id":"alpha","ifExists":true,"entryBody":{"title":"Demo"}}]}'
+  -d '{"entries":[{"task-id":"batch","ifVersion":0},{"task-id":"alpha","ifExists":true,"title":"Demo"}]}'
 expect "$N2" 200 PATCH /v1/tasks -H "$JSON" \
-  -d '{"ops":[{"task-id":"batch","ifVersion":1,"entryMutables":{"modifyFields":{"title":"Study"}}},{"task-id":"batch","ifVersion":2,"entryMutables":{"appendParticipants":{"participants":["sam"]}}}]}'
+  -d '{"ops":[{"task-id":"batch","ifVersion":1,"modifyFields":{"title":"Study"}},{"task-id":"batch","ifVersion":2,"appendParticipants":{"participants":["sam"]}}]}'
 expect "$N1" 400 POST /v1/tasks -H "$JSON" -d '{bad json'
-expect "$N2" 400 PATCH /v1/tasks -H "$JSON" -d '{"ops":[{"task-id":"batch","entryMutables":{}}]}'
+expect "$N2" 400 PATCH /v1/tasks -H "$JSON" -d '{"ops":[{"task-id":"batch"}]}'
 expect "$N1" 412 POST /v1/tasks -H "$JSON" \
-  -d '{"entries":[{"task-id":"rolled-back","entryBody":{}},{"task-id":"batch","ifVersion":99,"entryBody":{}}]}'
+  -d '{"entries":[{"task-id":"rolled-back"},{"task-id":"batch","ifVersion":99}]}'
 body_has '"current":3'
 expect "$N2" 404 GET /v1/tasks/rolled-back
 expect "$N2" 412 PATCH /v1/tasks -H "$JSON" \
-  -d '{"ops":[{"task-id":"batch","entryMutables":{"modifyFields":{"title":"Rejected"}}},{"task-id":"alpha","ifVersion":99,"entryMutables":{"modifyFields":{"completed":true}}}]}'
+  -d '{"ops":[{"task-id":"batch","modifyFields":{"title":"Rejected"}},{"task-id":"alpha","ifVersion":99,"modifyFields":{"completed":true}}]}'
 expect "$N1" 200 GET /v1/tasks/batch
 body_has '"title":"Study"'
 body_has '"participants":["sam"]'

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 
 	"github.com/oapi-codegen/runtime"
 )
@@ -192,17 +193,30 @@ type ModifyAction = SetBody
 
 // ModifyTasksBody defines model for ModifyTasksBody.
 type ModifyTasksBody struct {
-	Ops []struct {
-		// EntryMutables Supply exactly one non-null action, modifyFields or appendParticipants.
-		EntryMutables EntryMutables `json:"entryMutables"`
+	Ops []ModifyTasksBody_Ops_Item `json:"ops"`
+}
 
-		// IfExists True requires an existing task and excludes ifVersion.
-		IfExists *bool `json:"ifExists,omitempty"`
+// ModifyTasksBodyOps0 defines model for ModifyTasksBody.Ops.0.
+type ModifyTasksBodyOps0 = any
 
-		// IfVersion Zero requires absence; positive requires that version.
-		IfVersion *int64 `json:"ifVersion,omitempty"`
-		TaskId    string `json:"task-id"`
-	} `json:"ops"`
+// ModifyTasksBodyOps1 defines model for ModifyTasksBody.Ops.1.
+type ModifyTasksBodyOps1 = any
+
+// ModifyTasksBody_Ops_Item defines model for ModifyTasksBody.ops.Item.
+type ModifyTasksBody_Ops_Item struct {
+	// AppendParticipants Append participants without removing existing participants, up to five in total.
+	AppendParticipants *AppendAction `json:"appendParticipants,omitempty"`
+
+	// IfExists True requires an existing task and excludes ifVersion.
+	IfExists *bool `json:"ifExists,omitempty"`
+
+	// IfVersion Zero requires absence; positive requires that version.
+	IfVersion *int64 `json:"ifVersion,omitempty"`
+
+	// ModifyFields Supply at least one writable field. Omitted fields keep their values. Supplying participants replaces the list.
+	ModifyFields *ModifyAction `json:"modifyFields,omitempty"`
+	TaskId       string        `json:"task-id"`
+	union        json.RawMessage
 }
 
 // Problem defines model for Problem.
@@ -242,8 +256,15 @@ type SetBody struct {
 // SetTasksBody defines model for SetTasksBody.
 type SetTasksBody struct {
 	Entries []struct {
-		// EntryBody POST applies these defaults on both creation and replacement. An empty object is valid. The server assigns the version.
-		EntryBody SetBody `json:"entryBody"`
+		Title        *string           `json:"title,omitempty"`
+		Description  *string           `json:"description,omitempty"`
+		Participants *ParticipantNames `json:"participants,omitempty"`
+
+		// Priority Indicates a priority level for the task in the range [1,5], with 1 as highest
+		Priority *int32 `json:"priority,omitempty"`
+
+		// Completed Indicates if the task is completed (true) or not (false)
+		Completed *bool `json:"completed,omitempty"`
 
 		// IfExists True requires an existing task and excludes ifVersion.
 		IfExists *bool `json:"ifExists,omitempty"`
@@ -359,6 +380,196 @@ type ModifyTaskJSONRequestBody = EntryMutables
 
 // SetTaskJSONRequestBody defines body for SetTask for application/json ContentType.
 type SetTaskJSONRequestBody = SetBody
+
+// adoptUnion reconciles ModifyTasksBody_Ops_Item's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *ModifyTasksBody_Ops_Item) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["task-id"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["task-id"], &old) == nil && reflect.DeepEqual(old, t.TaskId)
+		current := reflect.ValueOf(t.TaskId)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.TaskId = next
+		}
+	}
+}
+
+// AsModifyTasksBodyOps0 returns the union data inside the ModifyTasksBody_Ops_Item as a ModifyTasksBodyOps0
+func (t ModifyTasksBody_Ops_Item) AsModifyTasksBodyOps0() (ModifyTasksBodyOps0, error) {
+	var body ModifyTasksBodyOps0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromModifyTasksBodyOps0 overwrites any union data inside the ModifyTasksBody_Ops_Item as the provided ModifyTasksBodyOps0
+func (t *ModifyTasksBody_Ops_Item) FromModifyTasksBodyOps0(v ModifyTasksBodyOps0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeModifyTasksBodyOps0 performs a merge with any union data inside the ModifyTasksBody_Ops_Item, using the provided ModifyTasksBodyOps0
+func (t *ModifyTasksBody_Ops_Item) MergeModifyTasksBodyOps0(v ModifyTasksBodyOps0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsModifyTasksBodyOps1 returns the union data inside the ModifyTasksBody_Ops_Item as a ModifyTasksBodyOps1
+func (t ModifyTasksBody_Ops_Item) AsModifyTasksBodyOps1() (ModifyTasksBodyOps1, error) {
+	var body ModifyTasksBodyOps1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromModifyTasksBodyOps1 overwrites any union data inside the ModifyTasksBody_Ops_Item as the provided ModifyTasksBodyOps1
+func (t *ModifyTasksBody_Ops_Item) FromModifyTasksBodyOps1(v ModifyTasksBodyOps1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeModifyTasksBodyOps1 performs a merge with any union data inside the ModifyTasksBody_Ops_Item, using the provided ModifyTasksBodyOps1
+func (t *ModifyTasksBody_Ops_Item) MergeModifyTasksBodyOps1(v ModifyTasksBodyOps1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t ModifyTasksBody_Ops_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.AppendParticipants != nil {
+		object["appendParticipants"], err = runtime.JSONMarshal(t.AppendParticipants)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'appendParticipants': %w", err)
+		}
+	}
+
+	if t.IfExists != nil {
+		object["ifExists"], err = runtime.JSONMarshal(t.IfExists)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'ifExists': %w", err)
+		}
+	}
+
+	if t.IfVersion != nil {
+		object["ifVersion"], err = runtime.JSONMarshal(t.IfVersion)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'ifVersion': %w", err)
+		}
+	}
+
+	if t.ModifyFields != nil {
+		object["modifyFields"], err = runtime.JSONMarshal(t.ModifyFields)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'modifyFields': %w", err)
+		}
+	}
+
+	object["task-id"], err = runtime.JSONMarshal(t.TaskId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'task-id': %w", err)
+	}
+
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *ModifyTasksBody_Ops_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["appendParticipants"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.AppendParticipants)
+		if err != nil {
+			return fmt.Errorf("error reading 'appendParticipants': %w", err)
+		}
+	}
+
+	if raw, found := object["ifExists"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.IfExists)
+		if err != nil {
+			return fmt.Errorf("error reading 'ifExists': %w", err)
+		}
+	}
+
+	if raw, found := object["ifVersion"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.IfVersion)
+		if err != nil {
+			return fmt.Errorf("error reading 'ifVersion': %w", err)
+		}
+	}
+
+	if raw, found := object["modifyFields"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.ModifyFields)
+		if err != nil {
+			return fmt.Errorf("error reading 'modifyFields': %w", err)
+		}
+	}
+
+	if raw, found := object["task-id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.TaskId)
+		if err != nil {
+			return fmt.Errorf("error reading 'task-id': %w", err)
+		}
+	}
+
+	return err
+}
 
 // AsEntryList returns the union data inside the ReadList as a EntryList
 func (t ReadList) AsEntryList() (EntryList, error) {

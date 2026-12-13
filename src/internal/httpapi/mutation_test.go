@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -16,6 +17,21 @@ import (
 
 	"google.golang.org/protobuf/proto"
 )
+
+// Exercise the same single-task fixture with task-id alongside its fields.
+func batchFixture(t *testing.T, list, id, body string) string {
+	t.Helper()
+	var item map[string]any
+	if err := json.Unmarshal([]byte(body), &item); err != nil {
+		t.Fatal(err)
+	}
+	item["task-id"] = id
+	data, err := json.Marshal(map[string]any{list: []any{item}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
 
 func TestRejectInvalidWriteBodies(t *testing.T) {
 	// A request forwarded to this server would return 500. These errors must
@@ -34,7 +50,7 @@ func TestRejectInvalidWriteBodies(t *testing.T) {
 		`{"participants":["a","b","c","d","e","f"]}`,
 	} {
 		writeRequest(t, h, "POST", "/beta", body, nil, 400)
-		writeRequest(t, h, "POST", "", fmt.Sprintf(`{"entries":[{"task-id":"beta","entryBody":%s}]}`, body), nil, 400)
+		writeRequest(t, h, "POST", "", batchFixture(t, "entries", "beta", body), nil, 400)
 	}
 	for _, body := range []string{
 		`{}`, `{"modifyFields":{}}`, `{"modifyFields":null}`,
@@ -56,28 +72,38 @@ func TestRejectInvalidWriteBodies(t *testing.T) {
 		`{"incrementVersion":false,"modifyFields":{"title":"ok"}}`,
 	} {
 		writeRequest(t, h, "PATCH", "/beta", body, nil, 400)
-		writeRequest(t, h, "PATCH", "", fmt.Sprintf(`{"ops":[{"task-id":"beta","entryMutables":%s}]}`, body), nil, 400)
+		writeRequest(t, h, "PATCH", "", batchFixture(t, "ops", "beta", body), nil, 400)
 	}
 	for _, key := range []string{"nameMutable", "descriptionMutable", "participantsMutable", "priorityMutable", "completedMutable", "versionMutable"} {
 		writeRequest(t, h, "PATCH", "/beta", fmt.Sprintf(`{"modifyFields":{"title":"ok","%s":false}}`, key), nil, 400)
 	}
-	for _, tc := range []struct{ method, list, field, valid string }{
-		{"POST", "entries", "entryBody", "{}"},
-		{"PATCH", "ops", "entryMutables", `{"modifyFields":{"title":"ok"}}`},
+	for _, tc := range []struct{ method, list, fields, retired string }{
+		{"POST", "entries", `"title":"ok"`, "entryBody"},
+		{"PATCH", "ops", `"modifyFields":{"title":"ok"}`, "entryMutables"},
 	} {
+		for _, list := range []string{"[]", "null", "{}", "false"} {
+			writeRequest(t, h, tc.method, "", fmt.Sprintf(`{"%s":%s}`, tc.list, list), nil, 400)
+		}
 		for _, item := range []string{
-			fmt.Sprintf(`{"task":"old","%s":%s}`, tc.field, tc.valid),
-			fmt.Sprintf(`{"taskId":"old","%s":%s}`, tc.field, tc.valid),
-			`null`, `{}`, `{"task-id":"bad"}`,
-			fmt.Sprintf(`{"%s":%s}`, tc.field, tc.valid),
-			fmt.Sprintf(`{"task-id":null,"%s":%s}`, tc.field, tc.valid),
-			fmt.Sprintf(`{"task-id":"bad","%s":null}`, tc.field),
-			fmt.Sprintf(`{"task-id":"bad","%s":%s,"version":1}`, tc.field, tc.valid),
+			`null`, `{}`, `[]`, `42`,
+			fmt.Sprintf(`{"task":"old",%s}`, tc.fields),
+			fmt.Sprintf(`{"taskId":"old",%s}`, tc.fields),
+			fmt.Sprintf(`{%s}`, tc.fields),
+			fmt.Sprintf(`{"task-id":null,%s}`, tc.fields),
+			fmt.Sprintf(`{"task-id":"",%s}`, tc.fields),
+			fmt.Sprintf(`{"task-id":"bad",%s,"version":1}`, tc.fields),
+			fmt.Sprintf(`{"task-id":"bad",%s,"ifversion":7}`, tc.fields),
+			fmt.Sprintf(`{"task-id":"bad","%s":null}`, tc.retired),
+			fmt.Sprintf(`{"task-id":"bad","%s":{%s}}`, tc.retired, tc.fields),
+			fmt.Sprintf(`{"task-id":"bad",%s,"%s":{}}`, tc.fields, tc.retired),
 		} {
-			body := fmt.Sprintf(`{"%s":[{"task-id":"beta","%s":%s},%s]}`, tc.list, tc.field, tc.valid, item)
+			body := fmt.Sprintf(`{"%s":[{"task-id":"beta",%s},%s]}`, tc.list, tc.fields, item)
 			writeRequest(t, h, tc.method, "", body, nil, 400)
 		}
 	}
+	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"beta","modifyFields":{"title":"wrong action"}}]}`, nil, 400)
+	writeRequest(t, h, "POST", "", `{"entries":[{"task-id":"beta","entrybody":{"title":"old"}}]}`, nil, 400)
+	writeRequest(t, h, "PATCH", "", `{"ops":[{"task-id":"beta","title":"misplaced","appendParticipants":{"participants":[]}}]}`, nil, 400)
 }
 
 func TestPatchPropertyPresence(t *testing.T) {
@@ -105,10 +131,17 @@ func TestPatchPropertyPresence(t *testing.T) {
 			b.Participants == nil || !slices.Equal(b.Participants, tc.people) || b.Version != 2 || res.Header().Get("ETag") != `"2"` {
 			t.Errorf("patch %s returned %s, ETag %s", tc.patch, res.Body, res.Header().Get("ETag"))
 		}
+
+		body := fmt.Sprintf(`{"ops":[{"task-id":"beta","ifVersion":1,"modifyFields":%s}]}`, tc.patch)
+		batch := writeRequest(t, newTaskHandler(t), "PATCH", "", body, nil, 200)
+		var list rest.EntryList
+		if err := json.Unmarshal(batch.Body.Bytes(), &list); err != nil || !reflect.DeepEqual(list.Entries, []rest.Entry{entry}) {
+			t.Fatalf("single %s, batch %s", res.Body, batch.Body)
+		}
 	}
 
 	h := newTaskHandler(t)
-	batch := `{"ops":[{"task-id":"beta","ifVersion":1,"entryMutables":{"appendParticipants":{"participants":["x"]}}},{"task-id":"alpha","ifExists":true,"entryMutables":{"modifyFields":{"participants":["y"]}}}]}`
+	batch := `{"ops":[{"task-id":"beta","ifVersion":1,"appendParticipants":{"participants":["x"]}},{"task-id":"alpha","ifExists":true,"modifyFields":{"participants":["y"]}}]}`
 	res := writeRequest(t, h, "PATCH", "", batch, nil, 200)
 	var list rest.EntryList
 	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil {
@@ -176,12 +209,39 @@ func (c *recordingWriteClient) Write(ctx context.Context, req *pb.WriteRequest, 
 	return c.STDListClient.Write(ctx, req, opts...)
 }
 
+func TestBatchSetOneWrite(t *testing.T) {
+	client := &recordingWriteClient{STDListClient: newTestRPCClient(t, newTaskService(t))}
+	h := NewHTTPHandler(client, http.NewServeMux())
+	res := writeRequest(t, h, "POST", "", `{"entries":[
+		{"task-id":"new","title":"Study","description":"Notes","participants":["x","y"],"priority":2,"completed":true,"ifVersion":0},
+		{"task-id":"beta","ifExists":true},
+		{"task-id":"new","title":"","completed":false,"participants":[],"ifVersion":1}
+	]}`, nil, 200)
+	if len(client.batches) != 1 || len(client.batches[0].Ops) != 3 {
+		t.Fatal(client.batches)
+	}
+	ops := client.batches[0].Ops
+	if ops[0].IfVersion == nil || ops[0].GetIfVersion() != 0 || !ops[1].IfExists ||
+		ops[1].GetSet() == nil || ops[1].GetSet().Priority != nil || ops[2].GetIfVersion() != 1 {
+		t.Fatal(ops)
+	}
+	want := []rest.Entry{
+		{TaskId: "new", Title: "Study", Description: "Notes", Participants: []string{"x", "y"}, Priority: 2, Completed: true, Version: 1},
+		{TaskId: "beta", Participants: []string{}, Priority: 5, Version: 2},
+		{TaskId: "new", Participants: []string{}, Priority: 5, Version: 2},
+	}
+	var list rest.EntryList
+	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil || !reflect.DeepEqual(list.Entries, want) {
+		t.Fatalf("ordered replacements: %s", res.Body)
+	}
+}
+
 func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
 	client := &recordingWriteClient{STDListClient: newTestRPCClient(t, newTaskService(t))}
 	h := NewHTTPHandler(client, http.NewServeMux())
-	writeRequest(t, h, "PATCH", "", `{"ops":[
-		{"task-id":"beta","ifVersion":1,"entryMutables":{"modifyFields":{"title":"","completed":false}}},
-		{"task-id":"beta","ifExists":true,"entryMutables":{"appendParticipants":{"participants":["sam"]}}}
+	res := writeRequest(t, h, "PATCH", "", `{"ops":[
+		{"task-id":"beta","ifVersion":1,"modifyFields":{"title":"","completed":false}},
+		{"task-id":"beta","ifExists":true,"appendParticipants":{"participants":["sam"]}}
 	]}`, nil, 200)
 	if len(client.batches) != 1 || len(client.batches[0].Ops) != 2 {
 		t.Fatal(client.batches)
@@ -193,6 +253,14 @@ func TestSeparateEditAndAppendInOneBatch(t *testing.T) {
 	}
 	if second.TaskId != "beta" || !second.IfExists || !slices.Equal(second.GetAppendParticipants().GetParticipants(), []string{"sam"}) {
 		t.Fatal(second)
+	}
+	want := []rest.Entry{
+		{TaskId: "beta", Description: "Review notes", Participants: []string{"bob"}, Priority: 3, Version: 2},
+		{TaskId: "beta", Description: "Review notes", Participants: []string{"bob", "sam"}, Priority: 3, Version: 3},
+	}
+	var list rest.EntryList
+	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil || !reflect.DeepEqual(list.Entries, want) {
+		t.Fatalf("ordered edit and append: %s", res.Body)
 	}
 }
 
